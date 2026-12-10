@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import LessonClientPage from '../components/lessons/LessonClientPage';
 import { lessons as fallbackLessons } from '../services/mockData';
+import { getA1CourseProgress } from '../services/a1Progress';
 
 const LessonDetail = ({ lessons: lessonsProp, onComplete, userProgress, onProgressUpdate }) => {
   const lessons = lessonsProp?.length ? lessonsProp : fallbackLessons;
@@ -12,6 +13,23 @@ const LessonDetail = ({ lessons: lessonsProp, onComplete, userProgress, onProgre
   const [prevLesson, setPrevLesson] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [studyTime, setStudyTime] = useState(0);
+  const courseLessons = lesson
+    ? lessons.filter((item) => item.courseSlug === lesson.courseSlug)
+    : [];
+  const completedCourseLessons = courseLessons.filter((item) => (
+    userProgress?.completedLessons?.includes(item.id)
+  )).length;
+  const isA1Lesson = lesson?.courseSlug === 'a1';
+  const courseProgress = isA1Lesson
+    ? userProgress?.a1Progress
+    : {
+        completedCount: completedCourseLessons,
+        totalCount: courseLessons.length,
+        percentage: courseLessons.length
+          ? Math.round((completedCourseLessons / courseLessons.length) * 100)
+          : 0,
+        finalAssessmentPassed: false,
+      };
 
   // Encontrar la lección actual y las vecinas
   useEffect(() => {
@@ -96,8 +114,14 @@ const LessonDetail = ({ lessons: lessonsProp, onComplete, userProgress, onProgre
       completedLessons.push(lessonId);
       localStorage.setItem('completed_lessons', JSON.stringify(completedLessons));
 
-      const totalLessons = lessons.length;
-      const progress = totalLessons > 0 ? (completedLessons.length / totalLessons) * 100 : 0;
+      const isA1Course = lesson?.courseSlug === 'a1';
+      const courseLessonIds = new Set(lessons
+        .filter((item) => item.courseSlug === lesson?.courseSlug)
+        .map((item) => item.id));
+      const completedInCourse = completedLessons.filter((id) => courseLessonIds.has(id)).length;
+      const progress = isA1Course
+        ? getA1CourseProgress(completedLessons, lessons.filter((item) => item.courseSlug === 'a1')).percentage
+        : Math.round((completedInCourse / courseLessonIds.size) * 100);
       localStorage.setItem('user_progress_percentage', String(progress));
 
       showCelebration();
@@ -115,6 +139,7 @@ const LessonDetail = ({ lessons: lessonsProp, onComplete, userProgress, onProgre
         },
       }));
     }
+    onProgressUpdate?.();
 
     if (nextLesson) {
       setTimeout(() => {
@@ -124,7 +149,7 @@ const LessonDetail = ({ lessons: lessonsProp, onComplete, userProgress, onProgre
         }
       }, 500);
     }
-  }, [nextLesson, slug, navigate, onComplete, lessons]);
+  }, [nextLesson, slug, navigate, onComplete, onProgressUpdate, lessons, lesson]);
 
   const showCelebration = () => {
     // Crear elemento de celebración
@@ -150,7 +175,7 @@ const LessonDetail = ({ lessons: lessonsProp, onComplete, userProgress, onProgre
       align-items: center;
       justify-content: center;
       z-index: 10000;
-      animation: fadeIn 0.3s ease;
+      animation: horizonteLessonFadeIn 0.3s ease;
     `;
     
     const content = celebration.querySelector('.celebration-content');
@@ -172,7 +197,7 @@ const LessonDetail = ({ lessons: lessonsProp, onComplete, userProgress, onProgre
   };
 
   const handleNextLesson = () => {
-    if (nextLesson) {
+    if (nextLesson && nextLesson.courseSlug === lesson?.courseSlug) {
       navigate(`/lessons/${nextLesson.slug}`);
     }
   };
@@ -222,6 +247,8 @@ const LessonDetail = ({ lessons: lessonsProp, onComplete, userProgress, onProgre
       {/* Contenido principal de la lección */}
       <LessonClientPage 
         lesson={lesson}
+        courseProgress={courseProgress}
+        isLessonAlreadyCompleted={userProgress?.completedLessons?.includes(lesson.id) || false}
         onComplete={handleComplete}
         onNext={handleNextLesson}
         onPrevious={handlePrevLesson}
@@ -229,25 +256,6 @@ const LessonDetail = ({ lessons: lessonsProp, onComplete, userProgress, onProgre
         hasPrevious={!!prevLesson}
         studyTime={studyTime}
       />
-
-      {/* Inyectar estilos de animación */}
-      <style jsx global>{`
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        
-        @keyframes bounce {
-          0% { transform: scale(0.3); opacity: 0; }
-          50% { transform: scale(1.05); }
-          70% { transform: scale(0.9); }
-          100% { transform: scale(1); opacity: 1; }
-        }
-        
-        .lesson-detail-container {
-          animation: fadeIn 0.3s ease;
-        }
-      `}</style>
     </div>
   );
 };

@@ -39,7 +39,7 @@ const AdminSettingsPage = () => {
             <div key={item.title} className="card">
               <div style={{ padding: '1.5rem', borderBottom: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <Icon className="h-5 w-5 text-gray-500" />
-                <h2 style={{ fontFamily: "'Oswald', sans-serif", fontSize: '1.35rem', fontWeight: '600', color: '#111827', margin: 0 }}>{item.title}</h2>
+                <h2 style={{ fontFamily: 'var(--font-body)', fontSize: '1.35rem', fontWeight: '600', color: '#111827', margin: 0 }}>{item.title}</h2>
               </div>
               <div style={{ padding: '1.5rem' }}>
                 <ul style={{ margin: 0, paddingLeft: '1.25rem', color: '#374151', display: 'grid', gap: '0.75rem' }}>

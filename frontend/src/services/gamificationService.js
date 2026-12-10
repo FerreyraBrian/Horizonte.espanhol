@@ -101,6 +101,14 @@ const LEVEL_THRESHOLDS = {
   10: 5000,
 };
 
+export const XP_REWARDS = Object.freeze({
+  quiz: 20,
+  listening: 20,
+  writing: 30,
+  speaking: 30,
+  lesson: 20,
+});
+
 class GamificationService {
   constructor() {
     this.state = this.loadState();
@@ -110,7 +118,18 @@ class GamificationService {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored) {
       try {
-        return JSON.parse(stored);
+        const state = JSON.parse(stored);
+        return {
+          ...state,
+          rewardedActivities: state.rewardedActivities || {},
+          statistics: {
+            ...state.statistics,
+            quizzesCompleted: state.statistics?.quizzesCompleted || 0,
+            writingsSubmitted: state.statistics?.writingsSubmitted || 0,
+            voiceRecordings: state.statistics?.voiceRecordings || 0,
+            perfectQuizzes: state.statistics?.perfectQuizzes || 0,
+          },
+        };
       } catch (e) {
         console.warn('Failed to load gamification state');
       }
@@ -123,6 +142,7 @@ class GamificationService {
       lastLessonDate: null,
       completedLessons: 0,
       unlockedAchievements: [],
+      rewardedActivities: {},
       statistics: {
         quizzesCompleted: 0,
         writingsSubmitted: 0,
@@ -157,6 +177,35 @@ class GamificationService {
       totalXP: this.state.totalXP,
       leveledUp: this.state.level > oldLevel,
       newLevel: this.state.level,
+      reason,
+    };
+  }
+
+  awardActivityOnce(lessonSlug, activityType) {
+    if (!lessonSlug) {
+      throw new TypeError('A lesson slug is required to award activity XP.');
+    }
+
+    const reward = XP_REWARDS[activityType];
+    if (!reward) {
+      throw new RangeError(`Unknown XP activity type: ${activityType}`);
+    }
+
+    const rewardKey = `${lessonSlug}:${activityType}`;
+    if (this.state.rewardedActivities[rewardKey]) {
+      return {
+        awarded: false,
+        xpAdded: 0,
+        totalXP: this.state.totalXP,
+      };
+    }
+
+    this.state.rewardedActivities[rewardKey] = true;
+    const result = this.addXP(reward, `${activityType} completed: ${lessonSlug}`);
+    return {
+      ...result,
+      awarded: true,
+      xpReason: `+${reward} XP`,
     };
   }
 
@@ -206,13 +255,12 @@ class GamificationService {
     return achievement;
   }
 
-  completeQuiz(score, totalQuestions) {
-    this.state.statistics.quizzesCompleted += 1;
-    const xpEarned = Math.round((score / totalQuestions) * 30) + 10; // 10-40 XP
-
-    const result = this.addXP(xpEarned, `Quiz completed: ${score}/${totalQuestions}`);
+  completeQuiz(lessonSlug, score, totalQuestions) {
+    const result = this.awardActivityOnce(lessonSlug, 'quiz');
+    if (!result.awarded) return result;
 
     // Check for achievements
+    this.state.statistics.quizzesCompleted += 1;
     if (this.state.statistics.quizzesCompleted === 1) {
       this.unlockAchievement('first_quiz');
     }
@@ -221,18 +269,16 @@ class GamificationService {
       this.state.statistics.perfectQuizzes += 1;
       this.unlockAchievement('perfect_quiz');
     }
-
     this.saveState();
-    return { ...result, xpReason: `+${xpEarned} XP - Quiz: ${score}/${totalQuestions}` };
+    return result;
   }
 
-  completeListening(score, totalQuestions) {
-    this.state.statistics.listeningCompleted = (this.state.statistics.listeningCompleted || 0) + 1;
-    const xpEarned = Math.round((score / totalQuestions) * 50) + 20; // 20-70 XP (más que quiz)
-
-    const result = this.addXP(xpEarned, `Listening completed: ${score}/${totalQuestions}`);
+  completeListening(lessonSlug, score, totalQuestions) {
+    const result = this.awardActivityOnce(lessonSlug, 'listening');
+    if (!result.awarded) return result;
 
     // Check for achievements
+    this.state.statistics.listeningCompleted = (this.state.statistics.listeningCompleted || 0) + 1;
     if (this.state.statistics.listeningCompleted === 1) {
       this.unlockAchievement('first_quiz'); // Reuse for now
     }
@@ -243,49 +289,50 @@ class GamificationService {
     }
 
     this.saveState();
-    return { ...result, xpReason: `+${xpEarned} XP - Listening: ${score}/${totalQuestions}` };
+    return result;
   }
 
-  submitWriting() {
+  submitWriting(lessonSlug) {
+    const result = this.awardActivityOnce(lessonSlug, 'writing');
+    if (!result.awarded) return result;
     this.state.statistics.writingsSubmitted += 1;
-    this.addXP(15, 'Writing submitted');
 
     if (this.state.statistics.writingsSubmitted === 5) {
       this.unlockAchievement('writer');
     }
 
     this.saveState();
+    return result;
   }
 
-  recordVoice() {
+  recordVoice(lessonSlug) {
+    const result = this.awardActivityOnce(lessonSlug, 'speaking');
+    if (!result.awarded) return result;
     this.state.statistics.voiceRecordings += 1;
-    this.addXP(20, 'Voice recording');
 
     if (this.state.statistics.voiceRecordings === 5) {
       this.unlockAchievement('voice_master');
     }
 
     this.saveState();
+    return result;
   }
 
-  completeLessonSession(duration, quizScore, quizTotal) {
-    // Bonus por speedrun
-    if (duration < 300000) { // < 5 min
-      this.unlockAchievement('speedrun');
-      this.addXP(25, 'Speedrun bonus');
-    }
+  completeLessonSession(lessonSlug, duration, quizScore, quizTotal) {
+    const result = this.awardActivityOnce(lessonSlug, 'lesson');
+    if (!result.awarded) return result;
 
     // Bonus por lección perfecta
     if (quizScore === quizTotal && 
         this.state.statistics.writingsSubmitted > 0 && 
         this.state.statistics.voiceRecordings > 0) {
       this.unlockAchievement('perfect_lesson');
-      this.addXP(50, 'Perfect lesson bonus');
     }
 
     this.updateStreak();
     this.state.completedLessons += 1;
     this.saveState();
+    return result;
   }
 
   updateStreak() {

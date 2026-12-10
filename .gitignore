@@ -1,0 +1,15 @@
+# Local Netlify folder
+.netlify
+
+# Dependencies
+node_modules/
+.venv/
+
+# Build output
+frontend/build/
+backend/target/
+
+# Environment and local configuration
+.env
+.env.*
+*.local

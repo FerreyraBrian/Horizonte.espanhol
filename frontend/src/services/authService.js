@@ -3,6 +3,9 @@ import axios from 'axios';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 const STORAGE_KEY = 'horizonte.auth';
 const isBackendAvailable = () => typeof window !== 'undefined' && window.location.hostname !== 'localhost';
+const isLocalDevelopment = () => import.meta.env.DEV
+  && typeof window !== 'undefined'
+  && ['localhost', '127.0.0.1'].includes(window.location.hostname);
 
 const api = axios.create({
   baseURL: API_URL,
@@ -58,12 +61,23 @@ const DEMO_STUDENT = {
   password: '12345678',
 };
 
+const DEMO_STUDENT_ALIASES = [
+  { email: 'student@horizonte.espanhol.com', password: '12345678' },
+  { email: 'aluno@horizonteespanhol.com', password: 'Aluno@12345' },
+  { email: 'aluno@horizonteespanhol.com', password: '12345678' },
+];
+
 const isDemoAdminCredentials = (email, password) => (
   email === DEMO_ADMIN.email && password === DEMO_ADMIN.password
 );
 
 const isDemoStudentCredentials = (email, password) => (
-  email === DEMO_STUDENT.email && password === DEMO_STUDENT.password
+  (
+    email.trim().toLowerCase() === DEMO_STUDENT.email
+    && password === DEMO_STUDENT.password
+  ) || DEMO_STUDENT_ALIASES.some(
+    alias => email.trim().toLowerCase() === alias.email && password === alias.password
+  )
 );
 
 const isDemoAdminToken = (token) => typeof token === 'string' && token.startsWith('demo-admin-token-');
@@ -123,24 +137,9 @@ export const login = async (email, password) => {
   }
 
   // Try backend authentication
-  try {
-    const { data } = await api.post('/auth/login', { email, password });
-    storeSession(data);
-    return data;
-  } catch (error) {
-    if (isDemoAdminCredentials(email, password)) {
-      const demoAdminSession = createDemoAdminSession();
-      storeSession(demoAdminSession);
-      return demoAdminSession;
-    }
-
-    if (isDemoStudentCredentials(email, password)) {
-      const demoStudentSession = createDemoStudentSession();
-      storeSession(demoStudentSession);
-      return demoStudentSession;
-    }
-    throw error;
-  }
+  const { data } = await api.post('/auth/login', { email, password });
+  storeSession(data);
+  return data;
 };
 
 export const register = async ({ name, email, password }) => {

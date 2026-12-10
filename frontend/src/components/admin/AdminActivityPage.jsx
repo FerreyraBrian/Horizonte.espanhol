@@ -391,7 +391,7 @@ const AdminActivityPage = () => {
       <div className="grid-main">
         <div className="card">
           <div style={{ padding: '1.5rem', borderBottom: '1px solid #e5e7eb' }}>
-            <h2 style={{ fontFamily: "'Oswald', sans-serif", fontSize: '1.5rem', fontWeight: '600', margin: 0 }}>
+            <h2 style={{ fontFamily: 'var(--font-body)', fontSize: '1.5rem', fontWeight: '600', margin: 0 }}>
               Atividades por Tipo
             </h2>
           </div>
@@ -455,7 +455,7 @@ const AdminActivityPage = () => {
 
         <div className="card">
           <div style={{ padding: '1.5rem', borderBottom: '1px solid #e5e7eb' }}>
-            <h2 style={{ fontFamily: "'Oswald', sans-serif", fontSize: '1.5rem', fontWeight: '600', margin: 0 }}>
+            <h2 style={{ fontFamily: 'var(--font-body)', fontSize: '1.5rem', fontWeight: '600', margin: 0 }}>
               Informações Úteis
             </h2>
           </div>

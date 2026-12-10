@@ -244,7 +244,7 @@ const AdminUserManagementPage = () => {
       {/* Search and Filters */}
       <div className="card" style={{ marginBottom: '1.5rem' }}>
         <div style={{ padding: '1.5rem', display: 'grid', gap: '1rem' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+          <div className="admin-user-filters-grid">
             {/* Search */}
             <div style={{ position: 'relative' }}>
               <Search
@@ -324,7 +324,7 @@ const AdminUserManagementPage = () => {
 
       {/* Students Table */}
       <div className="card">
-        <div style={{ overflowX: 'auto' }}>
+        <div className="table-container">
           <table
             style={{
               width: '100%',
