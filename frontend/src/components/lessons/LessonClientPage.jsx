@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import {
   BookOpenText,
   PlayCircle,
@@ -15,81 +16,297 @@ import {
   ChevronRight,
   Bot,
   Circle,
+  GraduationCap,
   XCircle,
   ArrowRight,
+  Volume2,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import '../../styles/lesson-client.css';
 import '../../styles/buttons.css';
 import '../../styles/gamification.css';
-import gamificationService from '../../services/gamificationService';
+import gamificationService, { XP_REWARDS } from '../../services/gamificationService';
+import { A1_FINAL_ASSESSMENT_PASS_PERCENTAGE, saveA1FinalAssessmentResult } from '../../services/a1Progress';
+import { A2_FINAL_ASSESSMENT_PASS_PERCENTAGE, saveA2FinalAssessmentResult } from '../../services/a2LessonPlans';
+import { B1_FINAL_ASSESSMENT_PASS_PERCENTAGE, saveB1FinalAssessmentResult } from '../../services/b1LessonPlans';
+import {
+  B2_FINAL_ASSESSMENT_PASS_PERCENTAGE,
+  saveB2FinalAssessmentResult,
+} from '../../services/b2LessonPlans';
 import {
   triggerConfetti,
   showXPPopup,
-  showAchievementNotification,
   playSound,
   triggerVibration,
-  createButtonRipple,
   shakeElement,
   triggerParabensEffect,
   triggerErrorEffect,
   createCheckmarkEffect,
   createBurstEffect,
   triggerRewindEffect,
-  triggerCasinoWinEffect,
-  createLuckySpinEffect,
-  createConfettiCannon,
-  createStarRain,
 } from '../../services/visualEffectsService';
 
-const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
+const VOICE_SAMPLE_RATE = 16000;
+const MAX_NETLIFY_RECORDING_BYTES = 7 * 1024 * 1024;
+
+const createWavBlob = (chunks, inputSampleRate) => {
+  const totalInputSamples = chunks.reduce((total, chunk) => total + chunk.length, 0);
+  const sampleRatio = inputSampleRate / VOICE_SAMPLE_RATE;
+  const outputSampleCount = Math.floor(totalInputSamples / sampleRatio);
+  const wavBuffer = new ArrayBuffer(44 + outputSampleCount * 2);
+  const view = new DataView(wavBuffer);
+  const writeText = (offset, text) => {
+    [...text].forEach((character, index) => view.setUint8(offset + index, character.charCodeAt(0)));
+  };
+
+  writeText(0, 'RIFF');
+  view.setUint32(4, 36 + outputSampleCount * 2, true);
+  writeText(8, 'WAVE');
+  writeText(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, VOICE_SAMPLE_RATE, true);
+  view.setUint32(28, VOICE_SAMPLE_RATE * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeText(36, 'data');
+  view.setUint32(40, outputSampleCount * 2, true);
+
+  let chunkIndex = 0;
+  let chunkOffset = 0;
+  for (let outputIndex = 0; outputIndex < outputSampleCount; outputIndex += 1) {
+    const inputStart = Math.floor(outputIndex * sampleRatio);
+    const inputEnd = Math.min(totalInputSamples, Math.floor((outputIndex + 1) * sampleRatio));
+    let sum = 0;
+
+    for (let inputIndex = inputStart; inputIndex < inputEnd; inputIndex += 1) {
+      while (chunkIndex < chunks.length && chunkOffset >= chunks[chunkIndex].length) {
+        chunkIndex += 1;
+        chunkOffset = 0;
+      }
+      sum += chunks[chunkIndex]?.[chunkOffset] || 0;
+      chunkOffset += 1;
+    }
+
+    const sample = Math.max(-1, Math.min(1, sum / Math.max(inputEnd - inputStart, 1)));
+    view.setInt16(44 + outputIndex * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+
+  return new Blob([wavBuffer], { type: 'audio/wav' });
+};
+
+const LessonClientPage = ({
+  lesson,
+  courseProgress,
+  isLessonAlreadyCompleted = false,
+  onComplete,
+  onPrev,
+  onNext,
+}) => {
+  const { user } = useAuth();
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizResults, setQuizResults] = useState({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
+  const [restoredStorageKey, setRestoredStorageKey] = useState(null);
   const [optionRefsKey, setOptionRefsKey] = useState(0); // Para re-animar opciones
   const [listeningAnswers, setListeningAnswers] = useState({});
   const [listeningResults, setListeningResults] = useState({});
   const [listeningSubmitted, setListeningSubmitted] = useState(false);
-  const [listeningWinStreak, setListeningWinStreak] = useState(0);
   const [currentListeningSlide, setCurrentListeningSlide] = useState(0);
   const [showListeningCompletion, setShowListeningCompletion] = useState(true);
   const [writingText, setWritingText] = useState('');
   const [writingSubmitted, setWritingSubmitted] = useState(false);
+  const [speakingSubmitted, setSpeakingSubmitted] = useState(false);
+  const [isSubmittingVoice, setIsSubmittingVoice] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const [voiceCountdown, setVoiceCountdown] = useState(null);
   const [voiceUrl, setVoiceUrl] = useState('');
+  const [voicePlaybackUrl, setVoicePlaybackUrl] = useState('');
+  const [voiceDuration, setVoiceDuration] = useState(0);
   const [voiceError, setVoiceError] = useState('');
+  const [waveformBars, setWaveformBars] = useState(Array.from({ length: 28 }, () => 18));
   const [toast, setToast] = useState(null);
   const [hasEntered, setHasEntered] = useState(false);
   const [animatedProgress, setAnimatedProgress] = useState(0);
   const [isCompleted, setIsCompleted] = useState(false);
+  const [transcriptVisible, setTranscriptVisible] = useState(false);
+  const [isReadingTranscript, setIsReadingTranscript] = useState(false);
   
   // Gamification states
   const [gamStats, setGamStats] = useState({});
   const [sessionStartTime] = useState(Date.now());
   
-  const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
+  const lessonContainerRef = useRef(null);
+  const audioSourceRef = useRef(null);
+  const audioProcessorRef = useRef(null);
+  const silentGainRef = useRef(null);
+  const pcmChunksRef = useRef([]);
+  const recordingSampleRateRef = useRef(VOICE_SAMPLE_RATE);
+  const recordingStartRef = useRef(0);
+  const recordingTimerRef = useRef(null);
+  const countdownTimerRef = useRef(null);
+  const voiceSubmissionInFlightRef = useRef(false);
+  const animationFrameRef = useRef(null);
+  const audioContextRef = useRef(null);
+  const analyserRef = useRef(null);
+  const microphoneStreamRef = useRef(null);
 
   const storageKey = useMemo(() => `lesson_state_${lesson?.slug || 'unknown'}`, [lesson?.slug]);
 
   useEffect(() => {
+    if (!voiceUrl) {
+      setVoicePlaybackUrl('');
+      return undefined;
+    }
+
+    let isCurrent = true;
+    let playbackUrl = '';
+    setVoicePlaybackUrl('');
+
+    fetch(voiceUrl)
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`Could not load local recording: ${response.status}`);
+        }
+        return response.blob();
+      })
+      .then((blob) => {
+        if (!blob.size) {
+          throw new Error('The local recording is empty.');
+        }
+        if (!isCurrent) return;
+
+        playbackUrl = URL.createObjectURL(blob);
+        setVoicePlaybackUrl(playbackUrl);
+        setVoiceError('');
+      })
+      .catch((error) => {
+        if (!isCurrent) return;
+        console.error('Could not prepare recorded audio for playback', error);
+        setVoiceError('Não foi possível preparar o áudio para reprodução. Grave novamente.');
+      });
+
+    return () => {
+      isCurrent = false;
+      if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+    };
+  }, [voiceUrl]);
+
+  useEffect(() => {
     if (!lesson?.slug) return;
 
+    const stopAudioVisuals = () => {
+      if (recordingTimerRef.current) {
+        window.clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      if (countdownTimerRef.current) {
+        window.clearTimeout(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+      if (animationFrameRef.current) {
+        window.cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+      if (audioProcessorRef.current) {
+        audioProcessorRef.current.onaudioprocess = null;
+        audioProcessorRef.current.disconnect();
+        audioProcessorRef.current = null;
+      }
+      audioSourceRef.current?.disconnect();
+      audioSourceRef.current = null;
+      silentGainRef.current?.disconnect();
+      silentGainRef.current = null;
+      microphoneStreamRef.current?.getTracks().forEach((track) => track.stop());
+      if (audioContextRef.current) {
+        audioContextRef.current.close();
+        audioContextRef.current = null;
+      }
+      analyserRef.current = null;
+      microphoneStreamRef.current = null;
+    };
+
+    return () => stopAudioVisuals();
+  }, [lesson?.slug]);
+
+  useEffect(() => {
+    if (!lesson?.slug) return;
+
+    setRestoredStorageKey(null);
     const savedState = localStorage.getItem(storageKey);
-    if (!savedState) return;
+    if (!savedState) {
+      setQuizAnswers({});
+      setQuizResults({});
+      setQuizSubmitted(false);
+      setListeningAnswers({});
+      setListeningResults({});
+      setListeningSubmitted(false);
+      setCurrentListeningSlide(0);
+      setWritingText('');
+      setWritingSubmitted(false);
+      setVoiceUrl('');
+      setVoiceDuration(0);
+      setSpeakingSubmitted(false);
+      setIsCompleted(!lesson?.isFinalAssessmentLesson && isLessonAlreadyCompleted);
+      setRestoredStorageKey(storageKey);
+      return;
+    }
 
     try {
       const parsed = JSON.parse(savedState);
       setQuizAnswers(parsed.quizAnswers || {});
       setQuizResults(parsed.quizResults || {});
       setQuizSubmitted(Boolean(parsed.quizSubmitted));
+      setListeningAnswers(parsed.listeningAnswers || {});
+      setListeningResults(parsed.listeningResults || {});
+      setListeningSubmitted(Boolean(parsed.listeningSubmitted));
+      setCurrentListeningSlide(parsed.currentListeningSlide || 0);
       setWritingText(parsed.writingText || '');
       setWritingSubmitted(Boolean(parsed.writingSubmitted));
-      setVoiceUrl(parsed.voiceUrl || '');
-      setIsCompleted(Boolean(parsed.isCompleted));
+      const savedVoiceUrl = typeof parsed.voiceUrl === 'string' ? parsed.voiceUrl : '';
+      setVoiceUrl(savedVoiceUrl);
+      setVoiceDuration(Number(parsed.voiceDuration) || 0);
+      const netlifyVoiceSubmissionConfirmed = Boolean(parsed.netlifyVoiceSubmissionConfirmed);
+      setSpeakingSubmitted(netlifyVoiceSubmissionConfirmed);
+      const quizScore = Object.values(parsed.quizResults || {}).filter(Boolean).length;
+      const passPercentage = lesson?.courseSlug === 'a2'
+        ? A2_FINAL_ASSESSMENT_PASS_PERCENTAGE
+        : lesson?.courseSlug === 'b1'
+          ? B1_FINAL_ASSESSMENT_PASS_PERCENTAGE
+          : lesson?.courseSlug === 'b2'
+            ? B2_FINAL_ASSESSMENT_PASS_PERCENTAGE
+            : A1_FINAL_ASSESSMENT_PASS_PERCENTAGE;
+      const finalAssessmentPassed = lesson?.isFinalAssessmentLesson
+        && Boolean(parsed.quizSubmitted)
+        && quizScore >= Math.ceil((lesson.quiz?.questions?.length || 0) * passPercentage / 100);
+      const allGuidedActivitiesComplete = lesson?.isFinalAssessmentLesson
+        ? Boolean(finalAssessmentPassed)
+        : Boolean(parsed.quizSubmitted)
+          && Boolean(parsed.writingSubmitted)
+          && netlifyVoiceSubmissionConfirmed
+          && (!hasListeningActivity || Boolean(parsed.listeningSubmitted));
+      setIsCompleted(Boolean(parsed.isCompleted) && (!lesson?.isGuidedCourseLesson || allGuidedActivitiesComplete));
     } catch (error) {
       console.warn('Could not restore lesson state', error);
+      setQuizAnswers({});
+      setQuizResults({});
+      setQuizSubmitted(false);
+      setListeningAnswers({});
+      setListeningResults({});
+      setListeningSubmitted(false);
+      setCurrentListeningSlide(0);
+      setWritingText('');
+      setWritingSubmitted(false);
+      setVoiceUrl('');
+      setVoiceDuration(0);
+      setSpeakingSubmitted(false);
+      setIsCompleted(!lesson?.isFinalAssessmentLesson && isLessonAlreadyCompleted);
+    } finally {
+      setRestoredStorageKey(storageKey);
     }
-  }, [lesson?.slug, storageKey]);
+  }, [lesson?.slug, storageKey, isLessonAlreadyCompleted]);
 
   const quizQuestions = Array.isArray(lesson?.quiz?.questions) ? lesson.quiz.questions : [];
   const listeningQuestions = Array.isArray(lesson?.listeningExercise?.questions) ? lesson.listeningExercise.questions : [];
@@ -107,13 +324,42 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
     : ['Saudações', 'Vocabulário básico', 'Expressões úteis'];
   const grammarFocus = lesson?.grammarFocus || 'Estrutura gramatical do tema da aula';
   const hasAudio = Boolean(lesson?.listeningExercise?.audioUrl && lesson.listeningExercise.audioUrl !== '#');
-  const completedActivities = [quizSubmitted, writingSubmitted, Boolean(voiceUrl)].filter(Boolean).length;
-  const progressPercent = Math.round((completedActivities / 3) * 100);
-  const isLessonComplete = completedActivities === 3;
+  const isA1Lesson = lesson?.courseSlug === 'a1' && Boolean(lesson?.dialogue?.length);
+  const isA2Lesson = lesson?.courseSlug === 'a2' && Boolean(lesson?.dialogue?.length);
+  const isB1Lesson = lesson?.courseSlug === 'b1' && Boolean(lesson?.dialogue?.length);
+  const isB2Lesson = lesson?.courseSlug === 'b2' && Boolean(lesson?.dialogue?.length);
+  const isGuidedLesson = isA1Lesson || isA2Lesson || isB1Lesson || isB2Lesson;
+  const isFinalAssessmentLesson = Boolean(lesson?.isFinalAssessmentLesson);
+  const finalAssessmentPassPercentage = lesson?.courseSlug === 'a2'
+    ? A2_FINAL_ASSESSMENT_PASS_PERCENTAGE
+    : lesson?.courseSlug === 'b1'
+      ? B1_FINAL_ASSESSMENT_PASS_PERCENTAGE
+      : lesson?.courseSlug === 'b2'
+        ? B2_FINAL_ASSESSMENT_PASS_PERCENTAGE
+        : A1_FINAL_ASSESSMENT_PASS_PERCENTAGE;
+  const hasListeningActivity = !isFinalAssessmentLesson && listeningQuestions.length > 0 && (isGuidedLesson || hasAudio);
+  const quizScore = Object.values(quizResults).filter(Boolean).length;
+  const finalAssessmentPassed = isFinalAssessmentLesson
+    && quizSubmitted
+    && quizQuestions.length > 0
+    && quizScore >= Math.ceil(quizQuestions.length * finalAssessmentPassPercentage / 100);
+  const courseCompletedCount = courseProgress?.completedCount ?? gamStats.completedLessons ?? 0;
+  const courseTotalCount = courseProgress?.totalCount ?? 32;
+  const courseProgressPercentage = courseProgress?.percentage ?? 0;
+  const completedActivities = [
+    isFinalAssessmentLesson ? finalAssessmentPassed : quizSubmitted,
+    writingSubmitted,
+    speakingSubmitted,
+    !isFinalAssessmentLesson && isGuidedLesson && listeningSubmitted,
+  ].filter(Boolean).length;
+  const requiredActivities = isFinalAssessmentLesson ? 1 : isGuidedLesson ? 4 : 3;
+  const progressPercent = Math.round((completedActivities / requiredActivities) * 100);
+  const isLessonComplete = completedActivities === requiredActivities;
   const completedSteps = [
     quizSubmitted ? 'quiz' : null,
     writingSubmitted ? 'writing' : null,
-    voiceUrl ? 'voice' : null,
+    speakingSubmitted ? 'voice' : null,
+    listeningSubmitted && hasListeningActivity ? 'listening' : null,
   ].filter(Boolean);
 
   useEffect(() => {
@@ -127,27 +373,137 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
   }, []);
 
   useEffect(() => {
+    const container = lessonContainerRef.current;
+    if (!container) return undefined;
+
+    const revealTargets = container.querySelectorAll(
+      '.lesson-navigation, .lesson-activity-card, .lesson-section-card'
+    );
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (reducedMotion || !('IntersectionObserver' in window)) {
+      revealTargets.forEach((target) => target.classList.add('lesson-motion-visible'));
+      return undefined;
+    }
+
+    revealTargets.forEach((target, index) => {
+      target.classList.add('lesson-motion-target');
+      target.style.setProperty('--lesson-motion-delay', `${Math.min(index, 5) * 55}ms`);
+    });
+    container.classList.add('lesson-motion-ready');
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('lesson-motion-visible');
+        observer.unobserve(entry.target);
+      });
+    }, {
+      rootMargin: '0px 0px -8% 0px',
+      threshold: 0.08,
+    });
+
+    revealTargets.forEach((target) => observer.observe(target));
+
+    return () => {
+      observer.disconnect();
+      container.classList.remove('lesson-motion-ready');
+      revealTargets.forEach((target) => {
+        target.classList.remove('lesson-motion-target', 'lesson-motion-visible');
+        target.style.removeProperty('--lesson-motion-delay');
+      });
+    };
+  }, [lesson?.slug]);
+
+  useEffect(() => {
+    const cover = lessonContainerRef.current?.querySelector('.a1-lesson-cover');
+    if (!cover || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      || !window.matchMedia('(pointer: fine)').matches) {
+      return undefined;
+    }
+
+    let frame = 0;
+    let pointerX = 0;
+    let pointerY = 0;
+
+    const updateParallax = () => {
+      const bounds = cover.getBoundingClientRect();
+      const normalizedX = (pointerX - bounds.left) / bounds.width - 0.5;
+      const normalizedY = (pointerY - bounds.top) / bounds.height - 0.5;
+      cover.style.setProperty('--cover-shift-x', `${normalizedX * 8}px`);
+      cover.style.setProperty('--cover-shift-y', `${normalizedY * 8}px`);
+      frame = 0;
+    };
+
+    const handlePointerMove = (event) => {
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+      if (!frame) frame = window.requestAnimationFrame(updateParallax);
+    };
+
+    const resetParallax = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = 0;
+      cover.style.setProperty('--cover-shift-x', '0px');
+      cover.style.setProperty('--cover-shift-y', '0px');
+    };
+
+    cover.addEventListener('pointermove', handlePointerMove);
+    cover.addEventListener('pointerleave', resetParallax);
+
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      cover.removeEventListener('pointermove', handlePointerMove);
+      cover.removeEventListener('pointerleave', resetParallax);
+      cover.style.removeProperty('--cover-shift-x');
+      cover.style.removeProperty('--cover-shift-y');
+    };
+  }, [lesson?.slug]);
+
+  useEffect(() => {
     if (!lesson?.slug) return;
+
+    if (restoredStorageKey !== storageKey) return;
 
     const payload = {
       quizAnswers,
       quizResults,
       quizSubmitted,
+      listeningAnswers,
+      listeningResults,
+      listeningSubmitted,
+      currentListeningSlide,
       writingText,
       writingSubmitted,
+      netlifyVoiceSubmissionConfirmed: speakingSubmitted,
       voiceUrl,
+      voiceDuration,
       isCompleted,
     };
 
-    localStorage.setItem(storageKey, JSON.stringify(payload));
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(payload));
+    } catch (error) {
+      console.error('Could not save lesson progress on this device', error);
+      if (voiceUrl) {
+        setVoiceError('O armazenamento local do dispositivo está cheio. Remova dados antigos e tente novamente.');
+      }
+    }
   }, [
     quizAnswers,
     quizResults,
     quizSubmitted,
+    listeningAnswers,
+    listeningResults,
+    listeningSubmitted,
+    currentListeningSlide,
     writingText,
     writingSubmitted,
+    speakingSubmitted,
     voiceUrl,
+    voiceDuration,
     isCompleted,
+    restoredStorageKey,
     lesson?.slug,
     storageKey,
   ]);
@@ -166,6 +522,11 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
     let frame;
     const startValue = animatedProgress;
     const target = progressPercent;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setAnimatedProgress(target);
+      return undefined;
+    }
+
     const duration = 450;
     const startTime = window.performance.now();
 
@@ -187,103 +548,73 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
   useEffect(() => {
     if (!quizSubmitted || Object.keys(quizResults).length === 0) return;
 
-    // Pequeño delay para que la animación del submit termine
-    setTimeout(() => {
+    const quizContainers = lessonContainerRef.current?.querySelectorAll('[data-quiz-container]');
+    const quizContainer = quizContainers?.[quizContainers.length - 1];
+    if (!quizContainer) return;
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timeout = window.setTimeout(() => {
       quizQuestions.forEach((question, questionIndex) => {
-        const optionButtons = document.querySelectorAll(`.question-block:nth-child(${questionIndex + 1}) .option-button`);
+        const optionButtons = quizContainer.querySelectorAll(
+          `.question-block:nth-child(${questionIndex + 1}) .option-button`
+        );
         
         optionButtons.forEach((button, optionIndex) => {
           const isCorrect = quizResults[questionIndex] === true;
           const isWrong = quizResults[questionIndex] === false;
           
-          if (isCorrect && button.classList.contains('option-correct')) {
-            // Animar opción correcta
+          if (!reducedMotion && isCorrect && button.classList.contains('option-correct')) {
             const delay = optionIndex * 100;
             setTimeout(() => {
               createCheckmarkEffect(button);
-              createBurstEffect(
-                button.getBoundingClientRect().left + button.offsetWidth / 2,
-                button.getBoundingClientRect().top + button.offsetHeight / 2,
-                15
-              );
+              if (!isGuidedLesson) {
+                createBurstEffect(
+                  button.getBoundingClientRect().left + button.offsetWidth / 2,
+                  button.getBoundingClientRect().top + button.offsetHeight / 2,
+                  15
+                );
+              }
             }, delay);
-          } else if (isWrong && button.classList.contains('option-wrong')) {
-            // Animar opción incorrecta
+          } else if (!reducedMotion && !isGuidedLesson && isWrong && button.classList.contains('option-wrong')) {
             setTimeout(() => {
               shakeElement(button);
             }, questionIndex * 150);
           }
         });
       });
-    }, 600);
-  }, [quizSubmitted, quizResults, quizQuestions]);
+    }, 250);
 
-  // LISTENING CAROUSEL COMPLETION EFFECTS
+    return () => window.clearTimeout(timeout);
+  }, [isGuidedLesson, quizSubmitted, quizResults, quizQuestions]);
+
+  // A completed listening carousel grants one fixed reward per lesson, even after retries.
   useEffect(() => {
-    const isListeningComplete = listeningQuestions.length > 0 && 
+    const isListeningComplete = hasListeningActivity &&
                                listeningQuestions.every((_, idx) => idx in listeningAnswers);
-    
-    if (!isListeningComplete) return;
+    const hasAllResults = listeningQuestions.length > 0
+      && listeningQuestions.every((_, idx) => idx in listeningResults);
 
-    // CELEBRACIÓN ÉPICA Y LÚDICA
-    // Fase 1: Confeti (inmediato)
-    setTimeout(() => {
-      triggerConfetti('epic');
-    }, 100);
+    if (!isListeningComplete || !hasAllResults || listeningSubmitted) return;
 
-    // Fase 2: Lluvia de estrellas (a los 300ms)
-    setTimeout(() => {
-      createStarRain();
-    }, 300);
+    setListeningSubmitted(true);
+    const correctCount = Object.values(listeningResults).filter(Boolean).length;
+    const reward = gamificationService.completeListening(lesson.slug, correctCount, listeningQuestions.length);
+    setGamStats(gamificationService.getStats());
+    if (reward.awarded) {
+      showToast('Escuta concluída', `Você ganhou +${reward.xpAdded} XP. Essa recompensa é única nesta aula.`, 'success');
+      showXPPopup(reward.xpAdded, window.innerWidth / 2, window.innerHeight / 2);
+    }
 
-    // Fase 3: Efecto parabéns en el centro (a los 600ms)
-    setTimeout(() => {
-      triggerParabensEffect(window.innerWidth / 2, window.innerHeight / 2);
-    }, 600);
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    playSound('success');
+    if (!reduceMotion) triggerVibration([30, 15, 30]);
 
-    // Fase 4: Casino win effect (a los 1000ms)
-    setTimeout(() => {
-      triggerCasinoWinEffect();
-    }, 1000);
-
-    // Fase 5: Sonido de celebración
-    setTimeout(() => {
-      playSound('success');
-      triggerVibration([50, 30, 50, 30, 50]);
-    }, 500);
-
-    // Fase 6: Toast celebratorio (a los 1200ms)
-    setTimeout(() => {
-      const correctCount = Object.values(listeningResults).filter(Boolean).length;
-      const total = listeningQuestions.length;
-      let message = '';
-      
-      if (correctCount === total) {
-        message = '🌟 ¡PERFECTO! ¡Completaste TODO CORRECTAMENTE! ¡ERES UNA ESTRELLA! 🌟';
-        showToast('🎉 ¡PARABÉNS! 🎉', message, 'success');
-      } else if (correctCount >= total * 0.8) {
-        message = `🎊 ¡Excelente! Acertaste ${correctCount}/${total}. ¡Muy bien! 🎊`;
-        showToast('👏 ¡Fantástico! 👏', message, 'success');
-      } else if (correctCount >= total / 2) {
-        message = `✨ ¡Bien hecho! Acertaste ${correctCount}/${total}. ¡Sigue practicando! ✨`;
-        showToast('👍 ¡Lo hiciste bien! 👍', message, 'success');
-      }
-    }, 1200);
-
-    // Gamification
-    setTimeout(() => {
-      const correctCount = Object.values(listeningResults).filter(Boolean).length;
-      gamificationService.completeListeningExercise(correctCount, listeningQuestions.length);
-      const newStats = gamificationService.getStats();
-      setGamStats(newStats);
-    }, 1500);
-
-    // Hacer que el mensaje de completación desaparezca después de 30 segundos
-    setTimeout(() => {
+    const completionTimeout = window.setTimeout(() => {
       setShowListeningCompletion(false);
     }, 30000);
 
-  }, [listeningAnswers, listeningQuestions, listeningResults]);
+    return () => window.clearTimeout(completionTimeout);
+  }, [hasListeningActivity, lesson?.slug, listeningAnswers, listeningQuestions, listeningResults, listeningSubmitted]);
 
   if (!lesson) {
     return (
@@ -298,6 +629,37 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
   const showToast = (title, description, tone = 'info') => {
     setToast({ title, description, tone });
   };
+
+  const handleTranscriptPlayback = () => {
+    if (!('speechSynthesis' in window) || typeof window.SpeechSynthesisUtterance !== 'function') {
+      showToast('Áudio indisponível', 'Este navegador não oferece leitura de texto em voz alta.', 'warning');
+      return;
+    }
+
+    if (isReadingTranscript) {
+      window.speechSynthesis.cancel();
+      setIsReadingTranscript(false);
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const utterance = new window.SpeechSynthesisUtterance(lesson.listeningExercise.transcript);
+    utterance.lang = 'es-ES';
+    utterance.rate = 0.88;
+    utterance.onend = () => setIsReadingTranscript(false);
+    utterance.onerror = () => {
+      setIsReadingTranscript(false);
+      showToast('Não foi possível reproduzir', 'Tente novamente ou leia a transcrição.', 'warning');
+    };
+    setIsReadingTranscript(true);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  useEffect(() => () => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, [lesson?.slug]);
 
   const handleQuizSelect = (questionIndex, option, optionIndex) => {
     setQuizAnswers((prev) => ({ ...prev, [questionIndex]: option }));
@@ -323,13 +685,26 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
     setQuizResults(nextResults);
     setQuizSubmitted(true);
     const score = Object.values(nextResults).filter(Boolean).length;
+    let finalAssessmentResult = null;
+    if (isFinalAssessmentLesson) {
+      if (lesson.courseSlug === 'a1') {
+        finalAssessmentResult = saveA1FinalAssessmentResult(score, quizQuestions.length);
+      } else if (lesson.courseSlug === 'a2') {
+        finalAssessmentResult = saveA2FinalAssessmentResult(score, quizQuestions.length);
+      } else if (lesson.courseSlug === 'b1') {
+        finalAssessmentResult = saveB1FinalAssessmentResult(score, quizQuestions.length);
+      } else if (lesson.courseSlug === 'b2') {
+        finalAssessmentResult = saveB2FinalAssessmentResult(score, quizQuestions.length);
+      }
+    }
     
     // Gamification
-    const result = gamificationService.completeQuiz(score, quizQuestions.length);
+    const result = gamificationService.completeQuiz(lesson.slug, score, quizQuestions.length);
     const newStats = gamificationService.getStats();
     
-    // Efectos y sonidos de retroalimentación mejorados
-    if (score === quizQuestions.length) {
+    if (isGuidedLesson) {
+      playSound(score > 0 ? 'success' : 'error');
+    } else if (score === quizQuestions.length) {
       // PERFECTO - Efectos épicos celebratorios
       setTimeout(() => {
         triggerParabensEffect(window.innerWidth / 2, window.innerHeight / 2);
@@ -357,10 +732,19 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
     
     setGamStats(newStats);
     showToast(
-      'Quiz concluído',
-      `Você acertou ${score} de ${quizQuestions.length} perguntas. +${result.xpAdded} XP`,
-      'success'
+      isFinalAssessmentLesson
+        ? finalAssessmentResult?.passed ? 'Prova final aprovada' : 'Prova final não aprovada'
+        : result.awarded ? 'Quiz concluído' : 'Quiz já recompensado',
+      isFinalAssessmentLesson
+        ? `Você acertou ${score} de ${quizQuestions.length} questões. ${finalAssessmentResult?.passed
+          ? 'Aula 48 concluída: nível aprovado.'
+          : 'É necessário obter pelo menos 70%. Revise o conteúdo e tente novamente.'}`
+        : result.awarded
+          ? `Você acertou ${score} de ${quizQuestions.length} perguntas. +${XP_REWARDS.quiz} XP. Recompensa única nesta aula.`
+          : `Você acertou ${score} de ${quizQuestions.length} perguntas. O XP deste quiz já foi recebido.`,
+      isFinalAssessmentLesson && !finalAssessmentResult?.passed ? 'warning' : 'success'
     );
+    if (result.awarded) showXPPopup(XP_REWARDS.quiz, window.innerWidth / 2, window.innerHeight / 2);
   };
 
   const handleQuizReset = () => {
@@ -383,13 +767,20 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
     setWritingSubmitted(true);
     
     // Gamification
-    gamificationService.submitWriting();
+    const result = gamificationService.submitWriting(lesson.slug);
     const newStats = gamificationService.getStats();
     setGamStats(newStats);
     
     playSound('success');
     triggerVibration([30, 10, 30]);
-    showToast('Texto enviado', 'Sua resposta foi salva para revisão. +15 XP', 'success');
+    showToast(
+      'Texto enviado',
+      result.awarded
+        ? `Sua resposta foi salva para revisão. +${XP_REWARDS.writing} XP. Recompensa única nesta aula.`
+        : 'Sua resposta foi salva para revisão. O XP desta atividade já foi recebido.',
+      'success'
+    );
+    if (result.awarded) showXPPopup(XP_REWARDS.writing, window.innerWidth / 2, window.innerHeight / 2);
   };
 
   const handleWritingReset = () => {
@@ -418,22 +809,23 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
       setListeningResults((prev) => ({ ...prev, [questionIndex]: isCorrect }));
       
       if (isCorrect) {
-        // RESPUESTA CORRECTA - Efectos de éxito
-        playSound('success');
-        triggerVibration([30, 10, 30, 10, 30]);
+          playSound('success');
+          triggerVibration(isGuidedLesson ? [20] : [30, 10, 30, 10, 30]);
         
         // Efectos visuales
-        setTimeout(() => {
-          const btn = document.querySelector(`[data-listening-q="${questionIndex}"] .option-correct`);
-          if (btn) {
-            createCheckmarkEffect(btn);
-            createBurstEffect(
-              btn.getBoundingClientRect().left + btn.offsetWidth / 2,
-              btn.getBoundingClientRect().top + btn.offsetHeight / 2,
-              15
-            );
-          }
-        }, 100);
+        if (!isGuidedLesson) {
+          setTimeout(() => {
+            const btn = document.querySelector(`[data-listening-q="${questionIndex}"] .option-correct`);
+            if (btn) {
+              createCheckmarkEffect(btn);
+              createBurstEffect(
+                btn.getBoundingClientRect().left + btn.offsetWidth / 2,
+                btn.getBoundingClientRect().top + btn.offsetHeight / 2,
+                15
+              );
+            }
+          }, 100);
+        }
         
         // Auto-advance después de 1500ms
         setTimeout(() => {
@@ -444,7 +836,7 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
       } else {
         // RESPUESTA INCORRECTA - Efectos de error pero NO deshabilitar
         playSound('error');
-        triggerVibration([50, 50, 50]);
+        triggerVibration(isGuidedLesson ? [20] : [50, 50, 50]);
         
         // Efecto de vibración en el botón
         setTimeout(() => {
@@ -469,182 +861,380 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
     }
   };
 
-  const handleListeningSubmit = () => {
-    const missingAnswers = listeningQuestions.some((_, index) => !listeningAnswers[index]);
-
-    if (missingAnswers) {
-      showToast('Complete a escuta', 'Escolha uma resposta para cada pergunta antes de conferir.', 'warning');
-      playSound('error');
+  const animateWaveform = () => {
+    if (!analyserRef.current || !microphoneStreamRef.current) {
       return;
     }
 
-    const nextResults = {};
-    listeningQuestions.forEach((question, index) => {
-      const selected = listeningAnswers[index];
-      nextResults[index] = selected === question.correctAnswer;
-    });
-    setListeningResults(nextResults);
-    setListeningSubmitted(true);
-    const score = Object.values(nextResults).filter(Boolean).length;
-    const streak = Object.values(nextResults).every(Boolean) ? listeningWinStreak + 1 : 0;
-    setListeningWinStreak(streak);
+    const analyser = analyserRef.current;
+    const dataArray = new Uint8Array(analyser.fftSize);
 
-    // Gamification
-    gamificationService.completeListening(score, listeningQuestions.length);
-    const newStats = gamificationService.getStats();
-    setGamStats(newStats);
+    const tick = () => {
+      analyser.getByteFrequencyData(dataArray);
+      const nextBars = Array.from({ length: 28 }, (_, index) => {
+        const start = Math.floor((index / 28) * dataArray.length);
+        const end = Math.floor(((index + 1) / 28) * dataArray.length);
+        const slice = dataArray.slice(start, end);
+        const avg = slice.reduce((sum, value) => sum + value, 0) / Math.max(slice.length, 1);
+        return Math.max(12, Math.min(88, avg / 2.5));
+      });
+      setWaveformBars(nextBars);
+      animationFrameRef.current = window.requestAnimationFrame(tick);
+    };
 
-    // Efectos y sonidos gaming/casino
-    if (score === listeningQuestions.length) {
-      // PERFECTO - Mega efecto casino
-      setTimeout(() => {
-        triggerCasinoWinEffect(window.innerWidth / 2, window.innerHeight / 2, streak);
-      }, 200);
-
-      setTimeout(() => {
-        showToast('🎰 JACKPOT! 🎰', `¡Perfecto! Racha ganadora: ${streak}x 🔥 +100 XP`, 'success');
-      }, 600);
-    } else if (score > listeningQuestions.length / 2) {
-      // BIEN - Efecto positivo gaming
-      setTimeout(() => {
-        createLuckySpinEffect(window.innerWidth / 2, window.innerHeight / 2);
-      }, 200);
-      playSound('success');
-      triggerVibration([30, 10, 30, 10, 30]);
-      showToast('🎯 ¡Buen Golpe!', `Acertaste ${score}/${listeningQuestions.length}. +50 XP`, 'success');
-    } else {
-      // NECESITA MEJORAR - Efecto motivador
-      playSound('error');
-      triggerVibration([50, 50, 50]);
-      showToast('🎲 Intenta de Nuevo', `${score}/${listeningQuestions.length} acertadas. ¡Vuelve a intentarlo! 💪`, 'warning');
-    }
-  };
-
-  const handleListeningReset = () => {
-    setListeningAnswers({});
-    setListeningResults({});
-    setListeningSubmitted(false);
-    triggerRewindEffect();
-    showToast('Escuta reiniciada', 'Você pode tentar novamente.', 'info');
+    animationFrameRef.current = window.requestAnimationFrame(tick);
   };
 
   const startRecording = async () => {
-    if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder === 'undefined') {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!navigator.mediaDevices?.getUserMedia || !AudioContextConstructor) {
       setVoiceError('Gravação de voz não está disponível neste navegador.');
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new window.MediaRecorder(stream);
-      audioChunksRef.current = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-      recorder.onstop = () => {
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        const audioUrl = URL.createObjectURL(blob);
-        setVoiceUrl(audioUrl);
-        setVoiceError('');
-        stream.getTracks().forEach((track) => track.stop());
-      };
-      recorder.start();
-      mediaRecorderRef.current = recorder;
-      setIsRecording(true);
+      microphoneStreamRef.current = stream;
+
+      const audioContext = new AudioContextConstructor();
+      audioContextRef.current = audioContext;
+      await audioContext.resume();
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.85;
+      const source = audioContext.createMediaStreamSource(stream);
+      source.connect(analyser);
+      const processor = audioContext.createScriptProcessor(4096, 1, 1);
+      const silentGain = audioContext.createGain();
+      silentGain.gain.value = 0;
+      source.connect(processor);
+      analyser.connect(silentGain);
+      processor.connect(silentGain);
+      silentGain.connect(audioContext.destination);
+      analyserRef.current = analyser;
+      audioSourceRef.current = source;
+      audioProcessorRef.current = processor;
+      silentGainRef.current = silentGain;
+      pcmChunksRef.current = [];
+      recordingSampleRateRef.current = audioContext.sampleRate;
+      setVoiceDuration(0);
+      setWaveformBars(Array.from({ length: 28 }, () => 18));
       setVoiceError('');
-      showToast('Gravação iniciada', 'Fale com calma e clique em parar quando terminar.', 'info');
+      setVoiceCountdown(3);
+      animateWaveform();
+
+      const beginCapture = () => {
+        countdownTimerRef.current = null;
+        if (!audioContextRef.current || !audioProcessorRef.current) return;
+
+        setVoiceCountdown(null);
+        audioProcessorRef.current.onaudioprocess = (event) => {
+          pcmChunksRef.current.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+        };
+        recordingStartRef.current = Date.now();
+        setVoiceDuration(0);
+        setIsRecording(true);
+        showToast('Gravação iniciada', 'Fale com calma e clique em parar quando terminar.', 'info');
+        recordingTimerRef.current = window.setInterval(() => {
+          const elapsedSeconds = Math.max(0, Math.round((Date.now() - recordingStartRef.current) / 1000));
+          setVoiceDuration(elapsedSeconds);
+        }, 250);
+      };
+
+      const advanceCountdown = (remaining) => {
+        countdownTimerRef.current = window.setTimeout(() => {
+          if (remaining > 1) {
+            const nextCount = remaining - 1;
+            setVoiceCountdown(nextCount);
+            advanceCountdown(nextCount);
+            return;
+          }
+
+          setVoiceCountdown('REC');
+          countdownTimerRef.current = window.setTimeout(beginCapture, 700);
+        }, 1000);
+      };
+      advanceCountdown(3);
     } catch (error) {
+      if (countdownTimerRef.current) {
+        window.clearTimeout(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+      setVoiceCountdown(null);
+      microphoneStreamRef.current?.getTracks().forEach((track) => track.stop());
+      microphoneStreamRef.current = null;
+      if (audioContextRef.current) {
+        await audioContextRef.current.close();
+        audioContextRef.current = null;
+      }
+      analyserRef.current = null;
+      audioSourceRef.current = null;
+      audioProcessorRef.current = null;
+      silentGainRef.current = null;
       setVoiceError('Não foi possível acessar o microfone.');
       showToast('Microfone indisponível', 'Permita o acesso ao microfone e tente novamente.', 'warning');
     }
   };
 
   const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
+    if (audioContextRef.current && isRecording) {
+      const durationSeconds = Math.max(1, Math.round((Date.now() - recordingStartRef.current) / 1000));
+      const wavBlob = createWavBlob(pcmChunksRef.current, recordingSampleRateRef.current);
+      pcmChunksRef.current = [];
       setIsRecording(false);
-      
-      // Gamification
-      gamificationService.recordVoice();
-      const newStats = gamificationService.getStats();
-      setGamStats(newStats);
-      
+      if (recordingTimerRef.current) {
+        window.clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      if (animationFrameRef.current) {
+        window.cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+
+      if (audioProcessorRef.current) {
+        audioProcessorRef.current.onaudioprocess = null;
+        audioProcessorRef.current.disconnect();
+        audioProcessorRef.current = null;
+      }
+      audioSourceRef.current?.disconnect();
+      audioSourceRef.current = null;
+      silentGainRef.current?.disconnect();
+      silentGainRef.current = null;
+      microphoneStreamRef.current?.getTracks().forEach((track) => track.stop());
+      microphoneStreamRef.current = null;
+      audioContextRef.current.close();
+      audioContextRef.current = null;
+      analyserRef.current = null;
+
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result !== 'string') {
+          setVoiceError('Não foi possível salvar a gravação neste dispositivo.');
+          return;
+        }
+        setVoiceUrl(reader.result);
+        setVoiceDuration(durationSeconds);
+        setVoiceError('');
+      };
+      reader.onerror = () => {
+        setVoiceError('Não foi possível salvar a gravação neste dispositivo.');
+        showToast('Falha ao salvar', 'Tente gravar novamente.', 'warning');
+      };
+      reader.readAsDataURL(wavBlob);
+
       playSound('success');
       triggerVibration([30, 10, 30]);
-      showToast('Gravação salva', 'Sua resposta de voz ficou pronta para revisão. +20 XP', 'success');
+      showToast(
+        'Gravação pronta',
+        'Escute sua resposta, grave novamente se quiser ou envie quando estiver seguro.',
+        'info'
+      );
+    }
+  };
+
+  const cancelRecordingCountdown = () => {
+    if (countdownTimerRef.current) {
+      window.clearTimeout(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    if (animationFrameRef.current) {
+      window.cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+    if (audioProcessorRef.current) {
+      audioProcessorRef.current.onaudioprocess = null;
+      audioProcessorRef.current.disconnect();
+      audioProcessorRef.current = null;
+    }
+    audioSourceRef.current?.disconnect();
+    audioSourceRef.current = null;
+    silentGainRef.current?.disconnect();
+    silentGainRef.current = null;
+    microphoneStreamRef.current?.getTracks().forEach((track) => track.stop());
+    microphoneStreamRef.current = null;
+    if (audioContextRef.current) {
+      audioContextRef.current.close();
+      audioContextRef.current = null;
+    }
+    analyserRef.current = null;
+    setVoiceCountdown(null);
+    setWaveformBars(Array.from({ length: 28 }, () => 18));
+    showToast('Gravação cancelada', 'Você pode começar quando estiver pronto.', 'info');
+  };
+
+  const handleVoiceSubmit = async () => {
+    if (!voiceUrl || !voicePlaybackUrl) {
+      showToast('Áudio indisponível', 'Aguarde a gravação ficar pronta para reprodução antes de enviar.', 'warning');
+      return;
+    }
+    if (voiceSubmissionInFlightRef.current) return;
+
+    voiceSubmissionInFlightRef.current = true;
+    setIsSubmittingVoice(true);
+    setVoiceError('');
+
+    try {
+      if (import.meta.env.DEV || ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+        throw new Error('As entregas de áudio só podem ser recebidas em um deploy com Netlify Forms habilitado.');
+      }
+
+      const recordingResponse = await fetch(voiceUrl);
+      if (!recordingResponse.ok) {
+        throw new Error(`Could not read local voice recording: ${recordingResponse.status}`);
+      }
+      const recordingBlob = await recordingResponse.blob();
+
+      if (!recordingBlob.size) {
+        throw new Error('The local voice recording is empty.');
+      }
+      if (recordingBlob.size > MAX_NETLIFY_RECORDING_BYTES) {
+        throw new Error('A gravação ultrapassa o limite de envio de 7 MB do Netlify Forms.');
+      }
+
+      const formData = new FormData();
+      formData.append('form-name', 'speaking-submissions');
+      formData.append('studentName', user?.name || 'Aluno');
+      formData.append('studentEmail', user?.email || '');
+      formData.append('lessonSlug', lesson.slug);
+      formData.append('lessonTitle', lesson.title || lesson.slug);
+      formData.append('recordingDurationSeconds', String(voiceDuration));
+      formData.append('_subject', `Entrega oral: ${lesson.title || lesson.slug}`);
+      formData.append('recording', recordingBlob, `${lesson.slug}-resposta.wav`);
+      formData.append('bot-field', '');
+
+      const response = await fetch('/', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error(`Netlify Forms rejected the audio submission: ${response.status}`);
+      }
+
+      setSpeakingSubmitted(true);
+
+      const reward = gamificationService.recordVoice(lesson.slug);
+      setGamStats(gamificationService.getStats());
+
+      playSound('success');
+      triggerVibration([30, 10, 30]);
+      showToast(
+        'Entrega enviada',
+        reward.awarded
+          ? `Sua gravação foi enviada ao Netlify para avaliação. +${XP_REWARDS.speaking} XP.`
+          : 'Sua gravação foi enviada ao Netlify para avaliação. O XP desta atividade já foi recebido.',
+        'success'
+      );
+      if (reward.awarded) showXPPopup(XP_REWARDS.speaking, window.innerWidth / 2, window.innerHeight / 2);
+    } catch (error) {
+      console.error('Could not submit speaking recording to Netlify Forms', error);
+      const errorMessage = error instanceof Error
+        ? error.message
+        : 'Não foi possível enviar a gravação. Ela continua salva neste dispositivo.';
+      setVoiceError(errorMessage);
+      showToast(
+        'Envio não concluído',
+        `${errorMessage} A gravação continua salva neste dispositivo.`,
+        'warning'
+      );
+    } finally {
+      voiceSubmissionInFlightRef.current = false;
+      setIsSubmittingVoice(false);
     }
   };
 
   const handleVoiceReset = () => {
+    try {
+      const savedState = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      localStorage.setItem(storageKey, JSON.stringify({
+        ...savedState,
+        voiceUrl: '',
+        voiceDuration: 0,
+        speakingSubmitted: false,
+      }));
+    } catch (error) {
+      console.error('Could not remove the previous voice recording from this device', error);
+      setVoiceError('Não foi possível remover a gravação anterior do armazenamento local. Tente novamente.');
+      showToast('Gravação não removida', 'A gravação atual continua salva neste dispositivo.', 'warning');
+      return;
+    }
+
     setVoiceUrl('');
+    setVoiceDuration(0);
     setVoiceError('');
-    showToast('Gravação removida', 'Você pode gravar novamente.', 'info');
+    setSpeakingSubmitted(false);
+    setWaveformBars(Array.from({ length: 28 }, () => 18));
+    showToast('Gravação descartada', 'A gravação anterior foi apagada. Iniciando uma nova gravação.', 'info');
+    startRecording();
   };
 
   const handleCompleteToggle = () => {
-    const newState = !isCompleted;
-    setIsCompleted(newState);
-    if (newState) {
-      // Gamification - Complete lesson
-      const duration = Date.now() - sessionStartTime;
-      const quizScore = Object.values(quizResults).filter(Boolean).length;
-      const quizTotal = quizQuestions.length;
-      
-      gamificationService.completeLessonSession(duration, quizScore, quizTotal);
-      const newStats = gamificationService.getStats();
-      setGamStats(newStats);
-      
-      // Efectos
-      triggerConfetti('normal');
-      playSound('success');
-      triggerVibration([50, 30, 50]);
-      
-      onComplete?.(lesson.id);
-      showToast(
-        'Lección completada',
-        `¡Felicidades! Vas en clase ${newStats.completedLessons}/32. Sigue adelante 🚀`,
-        'success'
-      );
-    } else {
-      playSound('click');
-      showToast('Progreso reiniciado', 'A lição foi marcada como não concluída.', 'info');
+    if (isCompleted) return;
+    if (isGuidedLesson && !isLessonComplete) {
+      showToast('Complete as atividades', `Conclua as ${requiredActivities} atividades para receber o bônus de +${XP_REWARDS.lesson} XP.`, 'warning');
+      return;
     }
+
+    const duration = Date.now() - sessionStartTime;
+    const quizScore = Object.values(quizResults).filter(Boolean).length;
+    const quizTotal = quizQuestions.length;
+
+    const reward = gamificationService.completeLessonSession(lesson.slug, duration, quizScore, quizTotal);
+    setGamStats(gamificationService.getStats());
+    setIsCompleted(true);
+
+    triggerConfetti('normal');
+    playSound('success');
+    triggerVibration([50, 30, 50]);
+
+    onComplete?.(lesson.id);
+    showToast(
+      'Aula concluída',
+      isFinalAssessmentLesson
+        ? `Prova final aprovada: aula 48 de 48 concluída. ${reward.awarded ? `+${XP_REWARDS.lesson} XP de conclusão.` : ''}`
+        : isA1Lesson
+        ? `Parabéns! Você concluiu as atividades. ${reward.awarded ? `+${XP_REWARDS.lesson} XP de bônus por completar a aula.` : 'O bônus desta aula já foi recebido.'} Aprove a prova final da aula 48 para concluir o nível.`
+        : 'Parabéns! Aula concluída. Continue avançando 🚀',
+      'success'
+    );
+    if (reward.awarded) showXPPopup(XP_REWARDS.lesson, window.innerWidth / 2, window.innerHeight / 2);
   };
 
   return (
-    <div className="lesson-container">
+    <div
+      className={`lesson-container ${isFinalAssessmentLesson ? 'final-assessment-mode' : ''}`}
+      ref={lessonContainerRef}
+    >
       {/* --- Gamification Header --- */}
       <div className="gamification-header">
         <div className="stat-card">
           <span className="stat-icon">✨</span>
           <span className="stat-value">{gamStats.totalXP || 0}</span>
-          <span className="stat-label">XP Total</span>
+          <span className="stat-label">{isGuidedLesson ? 'Experiência ganha' : 'XP Total'}</span>
         </div>
 
         <div className="stat-card">
           <span className="stat-icon">📚</span>
-          <span className="stat-value">{gamStats.completedLessons || 0}/32</span>
-          <span className="stat-label">Clases Completadas</span>
+          <span className="stat-value">{courseCompletedCount}/{courseTotalCount}</span>
+          <span className="stat-label">{isGuidedLesson ? 'Aulas concluídas' : 'Clases Completadas'}</span>
         </div>
 
         <div className="level-badge-container">
           <div
             className="level-badge"
-            style={{ '--progress': ((gamStats.completedLessons || 0) / 32) * 100 }}
+            style={{ '--progress': isGuidedLesson ? courseProgressPercentage : ((courseCompletedCount / courseTotalCount) * 100) }}
           >
             <div className="level-number">
-              {Math.round(((gamStats.completedLessons || 0) / 32) * 100)}%
+              {isGuidedLesson ? courseProgressPercentage : Math.round((courseCompletedCount / courseTotalCount) * 100)}%
             </div>
           </div>
-          <div className="progress-label">Progreso</div>
+          <div className="progress-label">{isGuidedLesson ? 'Progresso' : 'Progreso'}</div>
         </div>
       </div>
 
       {/* --- Navegación entre lições --- */}
-      <div className="flex flex-wrap items-center justify-between gap-3 py-4 border-b border-slate-200/50 dark:border-slate-800/50 mb-6">
-        <div className="flex items-center gap-2">
+      <div className="lesson-navigation flex flex-wrap items-center justify-between gap-3 py-4 border-b border-slate-200/50 dark:border-slate-800/50 mb-6">
+        <div className="lesson-navigation-links flex items-center gap-2">
           <button
             type="button"
             onClick={onPrev}
@@ -660,23 +1250,24 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
             className="btn-horizonte btn-secondary btn-sm"
             disabled={!onNext}
           >
-            Siguiente
+            {isGuidedLesson ? 'Próxima' : 'Siguiente'}
             <ChevronRight size={16} className="btn-icon btn-icon-right" />
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="lesson-navigation-actions flex items-center gap-2">
           <div className="flex items-center gap-2 px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-full">
             <CheckCircle2 size={16} className="text-emerald-500" />
             <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              {completedActivities}/3
+              {completedActivities}/{requiredActivities}
             </span>
           </div>
 
           <button
             type="button"
             onClick={handleCompleteToggle}
-            className={`btn-horizonte ${isCompleted ? 'btn-secondary' : 'btn-primary'} btn-sm`}
+            disabled={isCompleted || (isGuidedLesson && !isLessonComplete)}
+            className={`btn-horizonte ${isCompleted ? 'btn-secondary' : 'btn-primary'} btn-sm ${isGuidedLesson ? 'a1-completion-btn' : ''}`}
           >
             {isCompleted ? (
               <>
@@ -686,7 +1277,11 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
             ) : (
               <>
                 <Circle size={16} className="btn-icon" />
-                Marcar como Completado
+                {isA1Lesson
+                  ? `Concluir aula · +${XP_REWARDS.lesson} XP`
+                  : isA2Lesson
+                    ? 'Concluir aula'
+                    : 'Marcar como Completado'}
               </>
             )}
           </button>
@@ -704,23 +1299,55 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
       </div>
 
       {/* --- Hero de la Lección con XP Progress --- */}
-      <section className={`lesson-activity-card ${hasEntered ? 'is-visible' : ''}`}>
+      <section className={`lesson-activity-card ${isGuidedLesson ? 'a1-lesson-cover' : ''} ${isFinalAssessmentLesson ? 'final-assessment-hero' : ''} ${hasEntered ? 'is-visible' : ''}`}>
+        {isGuidedLesson && (
+          <>
+            <div className="a1-cover-brand">
+              <img src="/images/logo-horizonte.png" alt="Horizonte Espanhol" />
+              <span>Horizonte Espanhol <small>APRENDER · VIVER · COMUNICAR</small></span>
+            </div>
+            <div className="a1-cover-art" aria-hidden="true">
+              <svg viewBox="0 0 240 240" focusable="false">
+                <circle cx="120" cy="120" r="92" />
+                <circle cx="120" cy="120" r="68" />
+                <circle cx="120" cy="120" r="44" />
+                <path d="M120 120c0-30 44-30 44 0s-44 30-44 0 68-68 68 0-92 92-92 0 116-116 116 0" />
+              </svg>
+              <div className="a1-cover-tokens">
+                {(lesson.visualTokens || []).map((token) => <span key={token}>{token}</span>)}
+              </div>
+            </div>
+          </>
+        )}
         <div className="lesson-header">
-          <span className="badge badge-blue">
-            {lesson.level || 'Aula'}
-          </span>
+          {isGuidedLesson ? (
+            <span className="a1-unit-label">UNIDAD {lesson.unitNumber} · {lesson.unitTitle}</span>
+          ) : (
+            <span className="badge badge-blue">{lesson.level || 'Aula'}</span>
+          )}
           <div className="lesson-progress-pill">
-            Progresso: {animatedProgress}%
+            {isGuidedLesson ? `Progresso ${lesson.courseSlug.toUpperCase()}: ${courseProgressPercentage}%` : `Progresso: ${animatedProgress}%`}
           </div>
         </div>
 
-        <h1 className="heading-lg">{lesson.title}</h1>
-        <p className="lesson-summary">{lesson.fullSummary}</p>
+        {isFinalAssessmentLesson && (
+          <div className="final-assessment-hero__signal">
+            <span>GRAN FINAL · NÍVEL {lesson.level}</span>
+            <strong>48 <i>/ 48</i></strong>
+          </div>
+        )}
+
+        <h1 className={`heading-lg ${isGuidedLesson ? 'a1-cover-title' : ''}`}>{lesson.title}</h1>
+        <p className="lesson-summary">
+          {isFinalAssessmentLesson
+            ? `Chegaste ao final da tua jornada. Responde às ${quizQuestions.length} questões e celebra tudo o que aprendeste.`
+            : lesson.fullSummary}
+        </p>
 
         {/* XP Progress Bar */}
         <div style={{ marginTop: '20px' }}>
-          <div style={{ fontSize: '0.875rem', fontWeight: '600', marginBottom: '8px' }}>
-            Experiencia: {gamStats.totalXP || 0} XP
+          <div className={isGuidedLesson ? 'a1-xp-label' : ''} style={{ fontSize: '0.875rem', fontWeight: '600', marginBottom: '8px' }}>
+            {isGuidedLesson ? 'Experiência' : 'Experiencia'}: {gamStats.totalXP || 0} XP
           </div>
           <div className="xp-progress-bar">
             <div
@@ -733,14 +1360,24 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
         <div className="progress-container">
           <div
             className="progress-bar"
-            style={{ width: `${animatedProgress}%` }}
+            style={{ width: `${isGuidedLesson ? courseProgressPercentage : animatedProgress}%` }}
           />
         </div>
 
         <div className="steps-container">
-          {['quiz', 'writing', 'voice'].map((step) => {
+          {(isFinalAssessmentLesson
+            ? ['quiz']
+            : isGuidedLesson
+              ? ['listening', 'quiz', 'writing', 'voice']
+              : ['quiz', 'writing', 'voice']).map((step) => {
             const isDone = completedSteps.includes(step);
-            const label = step === 'quiz' ? 'Quiz' : step === 'writing' ? 'Escrita' : 'Fala';
+            const label = step === 'listening'
+              ? 'Escuta'
+              : step === 'quiz'
+              ? isFinalAssessmentLesson ? 'Prova final' : 'Quiz'
+                : step === 'writing'
+                  ? 'Escrita'
+                  : 'Fala';
             return (
               <div
                 key={step}
@@ -755,12 +1392,16 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
 
         {isLessonComplete ? (
           <div className="completion-message">
-            🎉 Ótimo trabalho! Você concluiu os principais passos desta lição.
+            {isA1Lesson
+              ? `🎉 Ótimo trabalho! Você concluiu as 4 atividades. Bônus de conclusão: +${XP_REWARDS.lesson} XP.`
+              : isA2Lesson
+                ? '🎉 Ótimo trabalho! Você concluiu as 4 atividades desta aula.'
+                : '🎉 Ótimo trabalho! Você concluiu os principais passos desta lição.'}
           </div>
         ) : null}
 
         <div className="grid-3-cols">
-          <div className="info-card">
+          <div className={`info-card ${isGuidedLesson ? 'a1-hero-info-card' : ''}`}>
             <p className="info-card-title">Objetivos</p>
             <ul className="info-card-list">
               {objectives.map((item) => (
@@ -771,7 +1412,7 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
               ))}
             </ul>
           </div>
-          <div className="info-card">
+          <div className={`info-card ${isGuidedLesson ? 'a1-hero-info-card' : ''}`}>
             <p className="info-card-title">Vocabulário</p>
             <div className="vocab-tags">
               {vocabulary.map((word) => (
@@ -781,15 +1422,92 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
               ))}
             </div>
           </div>
-          <div className="info-card">
+          <div className={`info-card ${isGuidedLesson ? 'a1-hero-info-card' : ''}`}>
             <p className="info-card-title">Foco gramatical</p>
             <p className="text-muted">{grammarFocus}</p>
           </div>
         </div>
       </section>
 
+      {isA1Lesson && (
+        <>
+          <article className={`lesson-section-card a1-learning-card ${hasEntered ? 'is-visible' : ''}`}>
+            <div className="a1-section-kicker">RECOMPENSAS · XP</div>
+            <div className="article-header">
+              <Sparkles className="article-header-icon" />
+              <h2 className="article-header-title">Recompensas transparentes</h2>
+            </div>
+            <p lang="pt-BR">Cada atividade concluída rende XP uma única vez nesta aula. Tentar novamente ajuda a aprender, mas não repete a recompensa.</p>
+            <ul className="a1-reward-list" lang="pt-BR">
+              <li><span>Prática de escuta</span><strong>+{XP_REWARDS.listening} XP</strong></li>
+              <li><span>Quiz</span><strong>+{XP_REWARDS.quiz} XP</strong></li>
+              <li><span>Escrita guiada</span><strong>+{XP_REWARDS.writing} XP</strong></li>
+              <li><span>Prática de fala</span><strong>+{XP_REWARDS.speaking} XP</strong></li>
+              <li><span>Conclusão das 4 atividades</span><strong>+{XP_REWARDS.lesson} XP</strong></li>
+            </ul>
+            <p lang="pt-BR">Conquistas e sequências de estudo podem conceder XP extra; elas são bônus separados das recompensas por atividade.</p>
+          </article>
+        </>
+      )}
+
+      {isGuidedLesson && (
+        <>
+          <article className={`lesson-section-card a1-learning-card ${hasEntered ? 'is-visible' : ''}`}>
+            <div className="a1-section-kicker">LEIA · ESCUTE · FALE</div>
+            <div className="article-header">
+              <MessageSquare className="article-header-icon" />
+              <h2 className="article-header-title">Diálogo em espanhol</h2>
+            </div>
+            <div className="a1-dialogue">
+              {lesson.dialogue.map(([speaker, text], index) => (
+                <div className={`a1-dialogue-turn ${index % 2 === 0 ? 'a1-dialogue-turn--blue' : 'a1-dialogue-turn--gold'}`} key={`${speaker}-${index}`}>
+                  <span>{speaker}</span>
+                  <p lang="es">{text}</p>
+                </div>
+              ))}
+            </div>
+            <p className="a1-example-line" lang="es">{lesson.exampleEs}</p>
+          </article>
+
+          <article className={`lesson-section-card a1-learning-card ${hasEntered ? 'is-visible' : ''}`}>
+            <div className="a1-section-kicker">GRAMÁTICA EM CONTEXTO</div>
+            <div className="article-header">
+              <BookOpenText className="article-header-icon" />
+              <h2 className="article-header-title">Observe as diferenças</h2>
+            </div>
+            <p className="a1-explanation" lang="pt-BR">{lesson.explanationPt}</p>
+            <div className="a1-contrast">
+              <strong>PORTUGUÊS × ESPANHOL</strong>
+              <p lang="pt-BR">{lesson.contrastPt}</p>
+            </div>
+            <div className="a1-vocabulary-wrap">
+              <h3>Vocabulário da lição</h3>
+              <div className="a1-table-scroll" role="region" aria-label="Vocabulário em espanhol e português" tabIndex="0">
+                <table className="a1-vocabulary-table">
+                  <thead>
+                    <tr><th scope="col">ESPAÑOL</th><th scope="col">PORTUGUÊS</th></tr>
+                  </thead>
+                  <tbody>
+                    {(lesson.vocabularyPairs || []).map(([spanish, portuguese]) => (
+                      <tr key={spanish}><td lang="es">{spanish}</td><td lang="pt-BR">{portuguese}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </article>
+
+          <article className={`lesson-section-card a1-culture-feature ${hasEntered ? 'is-visible' : ''}`}>
+            <span className="a1-culture-mark" aria-hidden="true">H</span>
+            <div className="a1-section-kicker">CULTURA EM FOCO · UNIDAD {lesson.unitNumber}</div>
+            <h2>Uma língua, muitas vozes</h2>
+            <p lang="pt-BR">{lesson.culturePt}</p>
+          </article>
+        </>
+      )}
+
       {/* --- Vídeo --- */}
-      <section className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
+      {!isGuidedLesson && <section className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
         <div className="article-header">
           <PlayCircle className="article-header-icon" />
           <h2 className="article-header-title">Vídeo da aula</h2>
@@ -805,10 +1523,10 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
             allowFullScreen
           />
         </div>
-      </section>
+      </section>}
 
       {/* --- Slides e Pontos-Chave --- */}
-      <article className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
+      {!isGuidedLesson && <article className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
         <div className="article-header">
           <BookOpenText className="article-header-icon" />
           <h2 className="article-header-title">Slides e pontos-chave</h2>
@@ -825,10 +1543,10 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
             <p className="text-muted">Os slides da aula serão adicionados em breve.</p>
           )}
         </div>
-      </article>
+      </article>}
 
       {/* --- Materiais de Apoio --- */}
-      <article className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
+      {!isGuidedLesson && <article className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
         <div className="article-header">
           <Download className="article-header-icon" />
           <h2 className="article-header-title">Materiais de apoio</h2>
@@ -851,13 +1569,14 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
             <p className="text-muted">Nenhum material complementar disponível ainda.</p>
           )}
         </div>
-      </article>
+      </article>}
 
       {/* --- Exercício de Escuta GAMING --- */}
-      <article className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
+      {!isFinalAssessmentLesson && (
+      <article className={`lesson-section-card ${isGuidedLesson ? 'a1-practice-card' : ''} ${hasEntered ? 'is-visible' : ''}`}>
         <div className="article-header">
           <Headphones className="article-header-icon" />
-          <h2 className="article-header-title">🎧 Juego de Escucha</h2>
+          <h2 className="article-header-title">{isGuidedLesson ? 'Prática de escuta' : '🎧 Juego de Escucha'}</h2>
         </div>
 
         {hasAudio ? (
@@ -870,14 +1589,31 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
               </audio>
             </div>
           </div>
+        ) : isGuidedLesson ? (
+          <div className="a1-listening-script">
+            <p>Escute o diálogo em espanhol e responda às perguntas. A voz sintetizada depende dos recursos do seu navegador.</p>
+            <div className="a1-listening-actions">
+              <button type="button" className="btn-horizonte btn-primary" onClick={handleTranscriptPlayback}>
+                <Volume2 size={16} className="btn-icon" />
+                {isReadingTranscript ? 'Parar leitura' : 'Ouvir diálogo'}
+              </button>
+              <button type="button" className="btn-horizonte btn-secondary" onClick={() => setTranscriptVisible((visible) => !visible)}>
+                {transcriptVisible ? <EyeOff size={16} className="btn-icon" /> : <Eye size={16} className="btn-icon" />}
+                {transcriptVisible ? 'Ocultar transcrição' : 'Mostrar transcrição'}
+              </button>
+            </div>
+            {transcriptVisible && (
+              <blockquote lang="es" className="a1-transcript">{lesson.listeningExercise.transcript}</blockquote>
+            )}
+          </div>
         ) : (
           <p className="listening-message">
             Este módulo não precisa de áudio separado — a prática está integrada ao vídeo e às atividades.
           </p>
         )}
 
-        {listeningQuestions.length > 0 && hasAudio ? (
-          <div className="listening-carousel-container quiz-container" data-quiz-container>
+        {listeningQuestions.length > 0 && (hasAudio || isGuidedLesson) ? (
+          <div className={`listening-carousel-container quiz-container ${listeningSubmitted ? 'is-complete' : ''}`} data-quiz-container>
             {/* Current Slide */}
             {(() => {
               const question = listeningQuestions[currentListeningSlide];
@@ -888,7 +1624,7 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
                 <div className="carousel-slide-wrapper question-block" data-listening-q={currentListeningSlide}>
                   {/* Slide Number */}
                   <div className="carousel-slide-number" style={{ textAlign: 'center', marginBottom: '1rem', color: '#6b7280', fontSize: '0.875rem', fontWeight: '500' }}>
-                    Pregunta {currentListeningSlide + 1} de {listeningQuestions.length}
+                    {isGuidedLesson ? 'Pergunta' : 'Pregunta'} {currentListeningSlide + 1} de {listeningQuestions.length}
                   </div>
                   
                   {/* Question */}
@@ -973,63 +1709,55 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
 
             {/* Completion Message */}
             {listeningQuestions.every((_, idx) => idx in listeningAnswers) && showListeningCompletion && (
-              <div 
-                className="completion-message" 
-                style={{ 
-                  marginTop: '2rem', 
-                  padding: '1.5rem',
-                  borderRadius: '1rem',
-                  background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                  border: '3px solid #047857',
-                  boxShadow: '0 10px 30px rgba(16, 185, 129, 0.3)',
-                  color: '#ffffff',
-                  fontWeight: '700',
-                  textAlign: 'center',
-                  fontSize: '1.125rem',
-                  animation: showListeningCompletion ? 'pulse 2s infinite, slideUp 0.6s ease-out' : 'fadeOut 1s ease-out forwards',
-                  letterSpacing: '0.5px',
-                  transition: 'all 0.5s ease-out'
-                }}
-              >
-                <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🎉✨🏆✨🎉</div>
-                <div style={{ marginBottom: '0.75rem' }}>
-                  ¡Completaste el carrusel de escucha!
+              isA1Lesson ? (
+                <div className="a1-listening-completion" role="status" aria-live="polite">
+                  <CheckCircle2 size={22} aria-hidden="true" />
+                  <div>
+                    <strong>Prática de escuta concluída</strong>
+                    <span>
+                      {Object.values(listeningResults).filter(Boolean).length} de {listeningQuestions.length} respostas corretas
+                      {' · '}+{XP_REWARDS.listening} XP contabilizados uma única vez nesta aula
+                    </span>
+                  </div>
                 </div>
-                <div style={{ fontSize: '1.25rem', fontWeight: '800' }}>
-                  {(() => {
-                    const correctCount = Object.values(listeningResults).filter(Boolean).length;
-                    const total = listeningQuestions.length;
-                    const percentage = Math.round((correctCount / total) * 100);
-                    
-                    return (
-                      <>
-                        <div style={{ color: '#d1fae5', marginBottom: '0.5rem' }}>
-                          {percentage === 100 ? '🌟 ¡PERFECTO! 🌟' : `${percentage}% Correcto`}
-                        </div>
-                        <div style={{ fontSize: '0.95rem', color: '#d1fae5' }}>
-                          {correctCount} de {total} respuestas correctas
-                        </div>
-                      </>
-                    );
-                  })()}
+              ) : (
+                <div className="completion-message mt-4">
+                  <strong>¡Completaste el carrusel de escucha!</strong>
+                  <span>
+                    {Object.values(listeningResults).filter(Boolean).length} de {listeningQuestions.length} respuestas correctas
+                  </span>
                 </div>
-              </div>
+              )
             )}
           </div>
         ) : (
           <p className="text-muted">Nenhuma pergunta de escucha nesta lição.</p>
         )}
       </article>
+      )}
 
       {/* --- Quiz Interativo --- */}
-      <article className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
+      <article className={`lesson-section-card ${isGuidedLesson ? 'a1-practice-card' : ''} ${isFinalAssessmentLesson ? 'final-assessment-card' : ''} ${hasEntered ? 'is-visible' : ''}`}>
+        {isFinalAssessmentLesson && (
+          <div className="final-assessment-card__masthead">
+            <div className="final-assessment-card__seal" aria-hidden="true">
+              <GraduationCap size={24} />
+            </div>
+            <div>
+              <span className="final-assessment-card__eyebrow">HORIZONTE · AVALIAÇÃO FINAL</span>
+              <h2>Prova final {lesson.level}</h2>
+              <p>15 questões <span aria-hidden="true">·</span> aprovação com 70% ou mais</p>
+            </div>
+            <span className="final-assessment-card__index">48<span>/48</span></span>
+          </div>
+        )}
         <div className="article-header">
           <ClipboardCheck className="article-header-icon" />
-          <h2 className="article-header-title">Quiz interativo</h2>
+          <h2 className="article-header-title">{isFinalAssessmentLesson ? 'Caderno de questões' : isGuidedLesson ? 'Prática de gramática' : 'Quiz interativo'}</h2>
         </div>
 
         {quizQuestions.length > 0 ? (
-          <div className="quiz-container" data-quiz-container>
+          <div className={`quiz-container ${quizSubmitted ? 'is-complete' : ''}`} data-quiz-container>
             {quizQuestions.map((question, index) => (
               <div key={`${question.question}-${index}`} className="question-block">
                 <p className="question-text">{question.question}</p>
@@ -1078,7 +1806,7 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
                 disabled={quizSubmitted}
               >
                 <CheckCircle2 size={16} className="btn-icon" />
-                Verificar respostas
+                {isFinalAssessmentLesson ? 'Finalizar prova' : isGuidedLesson ? 'Conferir respostas' : 'Verificar respuestas'}
               </button>
               {quizSubmitted && (
                 <button
@@ -1087,15 +1815,32 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
                   className="btn-horizonte btn-secondary"
                 >
                   <ArrowRight size={16} className="btn-icon" />
-                  Reintentar
+                  {isGuidedLesson ? 'Tentar novamente' : 'Reintentar'}
                 </button>
               )}
             </div>
 
             {quizSubmitted ? (
-              <div className="completion-message mt-4">
-                ✅ Você acertou {Object.values(quizResults).filter(Boolean).length} de {quizQuestions.length} perguntas.
-              </div>
+              isFinalAssessmentLesson ? (
+                <div className={`final-assessment-result ${finalAssessmentPassed ? 'is-passed' : 'needs-retry'}`} role="status">
+                  <span className="final-assessment-result__mark" aria-hidden="true">
+                    {finalAssessmentPassed ? '✓' : '↻'}
+                  </span>
+                  <div>
+                    <strong>{finalAssessmentPassed ? 'Nível concluído. Parabéns!' : 'Ainda não foi desta vez.'}</strong>
+                    <p>
+                      Resultado: {quizScore}/{quizQuestions.length} · {Math.round((quizScore / quizQuestions.length) * 100)}%
+                      {finalAssessmentPassed
+                        ? ' · A prova final foi aprovada.'
+                        : ' · Precisas de pelo menos 70%. Revê o conteúdo e tenta novamente.'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="completion-message mt-4">
+                  ✅ Você acertou {Object.values(quizResults).filter(Boolean).length} de {quizQuestions.length} perguntas.
+                </div>
+              )
             ) : null}
           </div>
         ) : (
@@ -1104,19 +1849,20 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
       </article>
 
       {/* --- Escrita Guiada --- */}
-      <article className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
+      {!isFinalAssessmentLesson && (
+      <article className={`lesson-section-card ${isGuidedLesson ? 'a1-practice-card' : ''} ${hasEntered ? 'is-visible' : ''}`}>
         <div className="article-header">
           <PenTool className="article-header-icon" />
           <h2 className="article-header-title">Escrita guiada</h2>
         </div>
-        <p className="writing-description">
-          Escreva uma frase ou um pequeno parágrafo usando o conteúdo da aula. Sua resposta ficará salva para revisão posterior.
+        <p className="writing-description" lang={isGuidedLesson ? 'pt-BR' : undefined}>
+          {lesson.writingPromptPt || 'Escreva uma frase ou um pequeno parágrafo usando o conteúdo da aula. Sua resposta ficará salva para revisão posterior.'}
         </p>
         <textarea
           value={writingText}
           onChange={(event) => setWritingText(event.target.value)}
           rows={6}
-          placeholder="Ex.: Hola, me llamo Ana y estudio español todos los días."
+          placeholder={isGuidedLesson ? 'Escreva sua resposta em espanhol…' : 'Ex.: Hola, me llamo Ana y estudio español todos los días.'}
           className="lesson-writing-area"
           disabled={writingSubmitted}
         />
@@ -1147,60 +1893,156 @@ const LessonClientPage = ({ lesson, onComplete, onPrev, onNext }) => {
           </p>
         ) : null}
       </article>
+      )}
 
       {/* --- Prática de Fala --- */}
-      <article className={`lesson-section-card ${hasEntered ? 'is-visible' : ''}`}>
+      {!isFinalAssessmentLesson && (
+      <article className={`lesson-section-card ${isGuidedLesson ? 'a1-practice-card' : ''} ${hasEntered ? 'is-visible' : ''}`}>
         <div className="article-header">
           <Mic className="article-header-icon" />
           <h2 className="article-header-title">Prática de fala</h2>
         </div>
         <p className="voice-description">
-          Grave uma resposta curta para praticar pronúncia e entonação.
+          {lesson.speakingPromptPt || 'Grave uma resposta curta para praticar pronúncia e entonação.'}
         </p>
 
-        <div className="flex flex-wrap gap-3">
-          {!isRecording ? (
+        <div className="voice-actions voice-actions--capture">
+          {!isRecording && voiceCountdown === null && !voiceUrl && !speakingSubmitted ? (
             <button
               type="button"
               onClick={startRecording}
-              className="btn-horizonte btn-secondary"
-              disabled={Boolean(voiceUrl)}
+              className="btn-horizonte voice-action-btn voice-action-btn--record"
             >
-              <Mic size={16} className="btn-icon" />
-              {voiceUrl ? 'Gravação já salva' : 'Gravar resposta'}
+              <span className="voice-action-icon"><Mic size={20} aria-hidden="true" /></span>
+              <span className="voice-action-copy">
+                <strong>Gravar resposta</strong>
+                <span>Prepare sua fala</span>
+              </span>
             </button>
-          ) : (
+          ) : null}
+
+          {isRecording ? (
             <button
               type="button"
               onClick={stopRecording}
-              className="btn-horizonte btn-danger"
+              className="btn-horizonte voice-action-btn voice-action-btn--stop"
             >
-              <MicOff size={16} className="btn-icon" />
-              Parar gravação
+              <span className="voice-action-icon"><MicOff size={20} aria-hidden="true" /></span>
+              <span className="voice-action-copy">
+                <strong>Finalizar gravação</strong>
+                <span>Salvar para escutar</span>
+              </span>
             </button>
-          )}
+          ) : null}
 
-          {voiceUrl && (
+          {voiceCountdown !== null ? (
             <button
               type="button"
-              onClick={handleVoiceReset}
-              className="btn-horizonte btn-secondary"
+              onClick={cancelRecordingCountdown}
+              className="btn-horizonte voice-action-btn voice-action-btn--cancel"
             >
-              <XCircle size={16} className="btn-icon" />
-              Remover
+              <span className="voice-action-icon"><XCircle size={18} aria-hidden="true" /></span>
+              <span className="voice-action-copy">
+                <strong>Cancelar</strong>
+                <span>Voltar sem gravar</span>
+              </span>
             </button>
-          )}
+          ) : null}
         </div>
+
+        {voiceCountdown !== null ? (
+          <div className="voice-countdown-panel" role="status" aria-live="assertive">
+            <span className="voice-countdown-kicker">Iniciando gravação</span>
+            {voiceCountdown === 'REC' ? (
+              <div className="voice-countdown-rec" key="rec">
+                <span className="voice-countdown-rec-dot" aria-hidden="true" />
+                <span>REC</span>
+              </div>
+            ) : (
+              <span className="voice-countdown-number" key={voiceCountdown}>
+                {voiceCountdown}
+              </span>
+            )}
+            <span className="voice-countdown-hint">Prepare-se para falar</span>
+          </div>
+        ) : null}
+
+        {isRecording && (
+          <div className="voice-waveform-panel">
+            <div className="voice-waveform-header">
+              <span className="voice-recording-dot" />
+              <span>Gravando...</span>
+              <strong>{voiceDuration}s</strong>
+            </div>
+            <div className="voice-waveform" aria-label="Visualizador de áudio em tempo real">
+              {waveformBars.map((height, index) => (
+                <span
+                  key={index}
+                  className="voice-waveform-bar"
+                  style={{ height: `${height}%` }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
 
         {voiceError ? <p className="voice-error">{voiceError}</p> : null}
 
         {voiceUrl ? (
           <div className="audio-preview mt-4">
-            <audio controls src={voiceUrl} className="audio-player" />
-            <p className="audio-preview-message">✅ Sua gravação ficou salva nesta sessão.</p>
+            <div className="audio-meta-row">
+              <span className="audio-duration-label">
+                {speakingSubmitted ? 'Recebida no Netlify para avaliação' : 'Escute sua resposta antes de escolher'}
+              </span>
+              <strong>{voiceDuration}s</strong>
+            </div>
+            {voicePlaybackUrl ? (
+              <audio
+                controls
+                src={voicePlaybackUrl}
+                className="audio-player"
+                onError={() => setVoiceError('Não foi possível reproduzir esta gravação. Tente gravar novamente.')}
+              />
+            ) : (
+              <p className="audio-preview-message" role="status">Preparando sua gravação para reprodução...</p>
+            )}
+            <p className="audio-preview-message">
+              {!speakingSubmitted
+                ? 'Ouça o áudio. Se quiser, grave outra resposta; se estiver satisfeito, envie para avaliação.'
+                : '✅ Sua gravação foi enviada ao Netlify e está aguardando avaliação.'}
+            </p>
+            {!speakingSubmitted ? (
+              <div className="voice-actions voice-actions--review mt-3">
+                <button
+                  type="button"
+                  onClick={handleVoiceReset}
+                  className="btn-horizonte voice-action-btn voice-action-btn--replace"
+                  disabled={isSubmittingVoice || isRecording}
+                >
+                  <span className="voice-action-icon"><Mic size={20} aria-hidden="true" /></span>
+                  <span className="voice-action-copy">
+                    <strong>Gravar outra resposta</strong>
+                    <span>Apaga esta gravação</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleVoiceSubmit}
+                  className="btn-horizonte voice-action-btn voice-action-btn--submit"
+                  disabled={!voicePlaybackUrl || isSubmittingVoice}
+                >
+                  <span className="voice-action-icon"><CheckCircle2 size={20} aria-hidden="true" /></span>
+                  <span className="voice-action-copy">
+                    <strong>{isSubmittingVoice ? 'Enviando resposta...' : 'Enviar para avaliação'}</strong>
+                    <span>{isSubmittingVoice ? 'Aguarde a confirmação' : 'Confirmar esta gravação'}</span>
+                  </span>
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </article>
+      )}
 
       {/* --- Toast Notifications --- */}
       {toast ? (

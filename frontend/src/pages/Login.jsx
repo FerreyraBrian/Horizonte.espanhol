@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
-import { AlertCircle, BookOpen, Star } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getApiErrorMessage } from '../services/authService';
 
@@ -42,23 +42,20 @@ const Login = () => {
       <div className="login-card">
         <Link to="/" className="login-logo">
           <div className="login-logo-circle">
-            <Star className="login-star" />
-            <div className="login-stars">
-              <Star className="login-star" />
-              <Star className="login-star" />
-            </div>
-            <BookOpen className="login-book-icon" />
+            <img src="/images/logo-horizonte.png" alt="" className="login-brand-image" />
           </div>
           <div className="text-center">
             <h1 className="login-title">Horizonte Espanhol</h1>
-            <p className="login-subtitle">Idioma & Cultura</p>
+            <p className="login-subtitle">Idioma &amp; Cultura</p>
           </div>
         </Link>
 
         <div className="login-form-card">
           <div className="login-form-header">
             <h2 className="login-form-title">Acesse sua Conta</h2>
-            <p className="login-form-description">Entre com sua conta aprovada para acessar os cursos pagos.</p>
+            <p className="login-form-description">
+              Acesse sua sala de aula e continue de onde parou. Os recursos disponíveis dependem da sua matrícula.
+            </p>
           </div>
           <div className="login-form-content">
             <form onSubmit={handleLogin} className="login-form">
@@ -81,7 +78,6 @@ const Login = () => {
                   <label htmlFor="password" className="login-label">
                     Senha
                   </label>
-                  <span className="login-forgot-link">A redefinição virá na próxima etapa</span>
                 </div>
                 <input
                   id="password"
@@ -115,11 +111,7 @@ const Login = () => {
               </button>
             </form>
             <div className="login-footer">
-              <strong>Conexão com o servidor:</strong> <br />
-              Use o backend em <code>http://localhost:3001</code> para autenticação real. <br />
-              <strong>Conta admin:</strong> admin@horizonteespanhol.com / Admin@12345 <br />
-              <strong>Conta aluno:</strong> aluno@horizonteespanhol.com / Aluno@12345 <br />
-              <em>As credenciais de demonstração continuam disponíveis enquanto o backend não estiver em execução.</em>
+              Alunos e equipe usam este mesmo acesso. Cada conta vê somente as áreas e os cursos autorizados para o seu perfil.
             </div>
             <div className="login-footer">
               Não tem conta?{' '}

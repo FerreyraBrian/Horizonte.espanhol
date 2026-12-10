@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
@@ -6,7 +6,6 @@ import AppShell from './components/layout/AppShell';
 import AdminAppShell from './components/layout/AdminAppShell';
 
 // Pages - Public
-import Home from './pages/Home';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ContactPage from './pages/ContactPage';
@@ -39,12 +38,23 @@ import AdminNoticeBoardPage from './components/admin/AdminNoticeBoardPage';
 import AdminSettingsPage from './components/admin/AdminSettingsPage';
 
 // Services
-import { courses as courseCatalog, lessons as catalogLessons, defaultUserProgress } from './services/mockData';
+import {
+  courses as courseCatalog,
+  lessons as catalogLessons,
+  defaultUserProgress,
+  getUserProgress,
+} from './services/mockData';
+
+const Home = lazy(() => import('./landing/LandingHome'));
 
 const App = () => {
   const { loading } = useAuth();
-  const [userProgress, setUserProgress] = useState(defaultUserProgress);
+  const [userProgress, setUserProgress] = useState(() => getUserProgress() || defaultUserProgress);
   const [enrichedLessons, setEnrichedLessons] = useState([]);
+
+  const refreshUserProgress = () => {
+    setUserProgress(getUserProgress());
+  };
 
   useEffect(() => {
     // Initialize lessons with progress data
@@ -75,7 +85,14 @@ const App = () => {
   return (
     <Routes>
       {/* Public Routes */}
-      <Route path="/" element={<Home />} />
+      <Route
+        path="/"
+        element={
+          <Suspense fallback={<div className="landing-loading" role="status">Preparando a experiência Horizonte...</div>}>
+            <Home />
+          </Suspense>
+        }
+      />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/contact" element={<ContactPage />} />
@@ -115,9 +132,11 @@ const App = () => {
       <Route
         path="/evaluacoes"
         element={
-          <AppShell userProgress={userProgress}>
-            <EvaluationsPage userProgress={userProgress} />
-          </AppShell>
+          <ProtectedRoute allowedRoles={['STUDENT']}>
+            <AppShell userProgress={userProgress}>
+              <EvaluationsPage userProgress={userProgress} onProgressUpdate={refreshUserProgress} />
+            </AppShell>
+          </ProtectedRoute>
         }
       />
       <Route
@@ -153,25 +172,39 @@ const App = () => {
       <Route
         path="/lessons"
         element={
-          <AppShell userProgress={userProgress}>
-            <Lessons lessons={enrichedLessons} userProgress={userProgress} />
-          </AppShell>
+          <ProtectedRoute allowedRoles={['STUDENT']}>
+            <AppShell userProgress={userProgress}>
+              <Lessons lessons={enrichedLessons} userProgress={userProgress} />
+            </AppShell>
+          </ProtectedRoute>
         }
       />
       <Route
         path="/lessons/:slug"
         element={
-          <AppShell userProgress={userProgress}>
-            <LessonDetail lessons={enrichedLessons} />
-          </AppShell>
+          <ProtectedRoute allowedRoles={['STUDENT']}>
+            <AppShell userProgress={userProgress}>
+              <LessonDetail
+                lessons={enrichedLessons}
+                userProgress={userProgress}
+                onProgressUpdate={refreshUserProgress}
+              />
+            </AppShell>
+          </ProtectedRoute>
         }
       />
       <Route
         path="/lesson/:slug"
         element={
-          <AppShell userProgress={userProgress}>
-            <LessonDetail lessons={enrichedLessons} />
-          </AppShell>
+          <ProtectedRoute allowedRoles={['STUDENT']}>
+            <AppShell userProgress={userProgress}>
+              <LessonDetail
+                lessons={enrichedLessons}
+                userProgress={userProgress}
+                onProgressUpdate={refreshUserProgress}
+              />
+            </AppShell>
+          </ProtectedRoute>
         }
       />
 

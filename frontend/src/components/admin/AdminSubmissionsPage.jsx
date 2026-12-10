@@ -24,7 +24,7 @@ const AdminSubmissionsPage = () => {
       <div className="card">
         <div style={{ padding: '1.5rem', borderBottom: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
           <div>
-            <h2 style={{ fontFamily: "'Oswald', sans-serif", fontSize: '1.5rem', fontWeight: '600', color: '#111827' }}>Fila de correção</h2>
+            <h2 style={{ fontFamily: 'var(--font-body)', fontSize: '1.5rem', fontWeight: '600', color: '#111827' }}>Fila de correção</h2>
             <p style={{ color: '#6b7280', marginTop: '0.25rem' }}>Painel rápido para priorizar o acompanhamento pedagógico.</p>
           </div>
           <FileText className="h-6 w-6 text-gray-500" />

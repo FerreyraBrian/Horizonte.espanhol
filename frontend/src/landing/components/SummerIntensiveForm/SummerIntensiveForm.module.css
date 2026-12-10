@@ -1,0 +1,634 @@
+.section {
+  position: relative;
+  overflow: hidden;
+  padding: 1.25rem var(--section-padding-inline, 0.75rem) 2rem;
+  background-color: #07182e;
+  background-image:
+    linear-gradient(180deg, rgba(4, 17, 37, 0.4), rgba(4, 17, 37, 0.78)),
+    url('/images/summer-evening-landscape.svg');
+  background-position: center;
+  background-size: cover;
+  color: var(--text-color);
+}
+
+.card {
+  width: min(100%, 1080px);
+  margin: 0 auto;
+  padding: 0.95rem;
+  border: 1px solid var(--card-border);
+  border-radius: 1.1rem;
+  background: var(--card-bg);
+  box-shadow: 0 18px 56px var(--card-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+}
+
+.header {
+  position: relative;
+  margin: 0 0 0.9rem;
+  padding: 0.1rem 0 0.8rem;
+  border-bottom: 1px solid rgba(240, 207, 107, 0.3);
+  text-align: left;
+}
+
+.header::after {
+  content: none;
+}
+
+.eyebrow {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid rgba(240, 207, 107, 0.36);
+  border-radius: 999px;
+  background: rgba(240, 207, 107, 0.1);
+  color: var(--yellow-horizon);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.header h2 {
+  position: relative;
+  z-index: 1;
+  margin: 0.55rem 0 0.25rem;
+  color: var(--yellow-horizon);
+  font-size: clamp(1.35rem, 4vw, 2rem);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.subtitle {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: var(--text-color);
+  font-size: clamp(0.88rem, 2.5vw, 1.05rem);
+  font-weight: 700;
+}
+
+.startDate {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.65rem 0 0;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid rgba(240, 207, 107, 0.58);
+  border-radius: 0.9rem;
+  background: rgba(240, 207, 107, 0.12);
+  color: var(--yellow-horizon);
+  text-align: left;
+}
+
+.startDate > svg {
+  flex: 0 0 auto;
+}
+
+.startDate span {
+  display: grid;
+  gap: 0.12rem;
+}
+
+.startDate .startDateLabel {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.startDate strong {
+  color: var(--yellow-horizon);
+  font-size: clamp(0.9rem, 2.5vw, 1.05rem);
+}
+
+.form {
+  display: grid;
+  grid-template-areas:
+    'level'
+    'goals'
+    'schedule'
+    'contact'
+    'consent'
+    'submit'
+    'status';
+  gap: 0.9rem;
+}
+
+.fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fieldset legend {
+  padding: 0;
+  color: var(--text-color);
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.levelFieldset {
+  grid-area: level;
+}
+
+.goalFieldset {
+  grid-area: goals;
+}
+
+.scheduleFieldset {
+  grid-area: schedule;
+}
+
+.contactFieldset {
+  grid-area: contact;
+}
+
+.goalFieldset legend,
+.goalFieldset .fieldHint {
+  display: inline;
+  vertical-align: baseline;
+}
+
+.goalFieldset legend {
+  font-size: 0.9rem;
+}
+
+.goalFieldset .fieldHint {
+  margin: 0 0 0 0.45rem;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.fieldHint {
+  margin: 0.15rem 0 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.levelGrid,
+.goalGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.choiceCard,
+.checkChoice,
+.shiftCard,
+.weekdayChoice {
+  cursor: pointer;
+}
+
+.choiceCard {
+  display: flex;
+  min-height: 3rem;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem;
+  border: 1px solid var(--card-border);
+  border-radius: 0.65rem;
+  background: rgba(255, 255, 255, 0.035);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.choiceCard:has(input:checked),
+.shiftCard:has(input:checked),
+.weekdayChoice:has(input:checked) {
+  border-color: var(--yellow-horizon);
+  background: rgba(240, 207, 107, 0.1);
+}
+
+.choiceCard input,
+.checkChoice input,
+.shiftCard input,
+.weekdayChoice input {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--yellow-horizon);
+}
+
+.choiceText {
+  display: grid;
+  gap: 0.12rem;
+}
+
+.choiceText strong {
+  color: var(--yellow-horizon);
+  font-size: 0.84rem;
+}
+
+.choiceText small,
+.shiftCard small {
+  color: var(--text-muted);
+  font-size: 0.69rem;
+  line-height: 1.3;
+}
+
+.goalGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+
+.checkChoice {
+  display: flex;
+  min-height: 1.55rem;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.4rem;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  color: var(--text-color);
+  font-size: 0.7rem;
+  line-height: 1.25;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.checkChoice input {
+  width: 0.82rem;
+  height: 0.82rem;
+}
+
+.checkChoice:has(input:checked) {
+  border-color: var(--yellow-horizon);
+  background: rgba(240, 207, 107, 0.1);
+}
+
+.otherGoal,
+.personalFields label {
+  display: grid;
+  gap: 0.4rem;
+  color: var(--text-color);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.otherGoal {
+  margin-top: 0.5rem;
+}
+
+.otherGoal input,
+.personalFields input {
+  width: 100%;
+  min-height: 2.55rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--card-border);
+  border-radius: 0.65rem;
+  background: var(--input-bg);
+  color: var(--text-color);
+  font: inherit;
+  font-weight: 400;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+.otherGoal input:focus,
+.personalFields input:focus {
+  outline: 2px solid var(--yellow-horizon);
+  outline-offset: 2px;
+}
+
+.shiftGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.shiftCard {
+  display: grid;
+  grid-template-columns: auto auto;
+  min-height: 4.1rem;
+  align-content: center;
+  justify-content: center;
+  align-items: center;
+  gap: 0.15rem 0.3rem;
+  padding: 0.4rem 0.25rem;
+  border: 1px solid var(--card-border);
+  border-radius: 0.65rem;
+  color: var(--yellow-horizon);
+}
+
+.shiftCard strong {
+  grid-column: 1 / -1;
+  color: var(--text-color);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.shiftCard small {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+
+.weekdaySection {
+  margin-top: 0.65rem;
+}
+
+.weekdayLabel {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--text-color);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.weekdayGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+.weekdayChoice {
+  display: flex;
+  min-height: 2.35rem;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem;
+  border: 1px solid var(--card-border);
+  border-radius: 0.55rem;
+}
+
+.weekdayChoice:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.weekdayChoice span {
+  color: var(--text-color);
+  font-size: 0.7rem;
+}
+
+.weekdayChoice input {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.scheduleNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin: 0.5rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+
+.scheduleNote svg {
+  flex: 0 0 auto;
+  color: var(--yellow-horizon);
+}
+
+.scheduleError {
+  margin: 0.6rem 0 0;
+  color: #ff9a91;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.personalFields {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.5rem;
+}
+
+.consent {
+  grid-area: consent;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.consent input {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: 0 0 auto;
+  margin: 0.15rem 0 0;
+  accent-color: var(--yellow-horizon);
+}
+
+.consentCopy {
+  display: grid;
+  justify-items: start;
+  gap: 0.2rem;
+}
+
+.consentCopy label {
+  cursor: pointer;
+}
+
+.termsLink {
+  display: inline;
+  min-height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--yellow-horizon);
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.termsLink:focus-visible,
+.termsCloseButton:focus-visible {
+  outline: 2px solid var(--yellow-horizon);
+  outline-offset: 3px;
+}
+
+.termsOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(4, 21, 45, 0.76);
+}
+
+.termsDialog {
+  width: min(100%, 480px);
+  max-height: min(80vh, 640px);
+  overflow-y: auto;
+  padding: 1.3rem;
+  border: 1px solid rgba(240, 207, 107, 0.55);
+  border-radius: 1rem;
+  background: var(--bg-color);
+  color: var(--text-color);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.32);
+}
+
+.termsDialog h3 {
+  margin: 0 0 0.9rem;
+  color: var(--yellow-horizon);
+  font-size: 1.2rem;
+}
+
+.termsDialog p {
+  margin: 0 0 0.85rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.termsCloseButton {
+  width: 100%;
+  min-height: 2.8rem;
+  margin-top: 0.2rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--button-accent-bg);
+  color: var(--button-accent-text);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.submitButton {
+  grid-area: submit;
+  min-height: 3.25rem;
+  padding: 0.8rem 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--button-accent-bg);
+  color: var(--button-accent-text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 900;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: transform 160ms ease, filter 160ms ease;
+}
+
+.submitButton:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.submitButton:focus-visible,
+.choiceCard:focus-within,
+.checkChoice:focus-within,
+.shiftCard:focus-within,
+.weekdayChoice:focus-within {
+  outline: 2px solid var(--yellow-horizon);
+  outline-offset: 3px;
+}
+
+.submitButton:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.previewMessage,
+.successMessage,
+.errorMessage {
+  grid-area: status;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.previewMessage,
+.successMessage {
+  color: #8de0b4;
+}
+
+.previewMessage svg {
+  flex: 0 0 auto;
+}
+
+.errorMessage {
+  color: #ff9a91;
+}
+
+.honeypot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@media (min-width: 480px) {
+  .levelGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 600px) {
+  .section {
+    padding: 2.25rem var(--section-padding-inline, 1.25rem) 3rem;
+  }
+
+  .card {
+    padding: 1.5rem;
+  }
+
+  .header {
+    margin-bottom: 1.15rem;
+  }
+
+  .shiftCard {
+    min-height: 4.4rem;
+  }
+
+  .weekdayChoice {
+    min-height: 2.6rem;
+  }
+
+  .personalFields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 820px) {
+  .card {
+    padding: 1.8rem 2rem;
+  }
+
+  .form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      'level goals'
+      'schedule contact'
+      'consent consent'
+      'submit submit'
+      'status status';
+    column-gap: 1.6rem;
+    row-gap: 1.25rem;
+  }
+
+  .levelGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .scheduleNote {
+    max-width: 38rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choiceCard,
+  .checkChoice,
+  .submitButton {
+    transition: none;
+  }
+}

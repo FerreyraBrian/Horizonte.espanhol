@@ -37,7 +37,7 @@ const AdminKidsPage = () => {
       <div className="grid-main">
         <div className="card">
           <div style={{ padding: '1.5rem', borderBottom: '1px solid #e5e7eb' }}>
-            <h2 style={{ fontFamily: "'Oswald', sans-serif", fontSize: '1.5rem', fontWeight: '600', color: '#111827' }}>Mapa da trilha infantil</h2>
+            <h2 style={{ fontFamily: 'var(--font-body)', fontSize: '1.5rem', fontWeight: '600', color: '#111827' }}>Mapa da trilha infantil</h2>
             <p style={{ color: '#6b7280', marginTop: '0.25rem' }}>Resumo das aventuras e volumes de aula.</p>
           </div>
           <div style={{ padding: '1.5rem', display: 'grid', gap: '1rem' }}>
@@ -57,7 +57,7 @@ const AdminKidsPage = () => {
 
         <div className="card">
           <div style={{ padding: '1.5rem', borderBottom: '1px solid #e5e7eb' }}>
-            <h2 style={{ fontFamily: "'Oswald', sans-serif", fontSize: '1.5rem', fontWeight: '600', color: '#111827' }}>Próximas ações</h2>
+            <h2 style={{ fontFamily: 'var(--font-body)', fontSize: '1.5rem', fontWeight: '600', color: '#111827' }}>Próximas ações</h2>
           </div>
           <div style={{ padding: '1.5rem' }}>
             <ul style={{ margin: 0, paddingLeft: '1.25rem', color: '#374151', display: 'grid', gap: '0.75rem' }}>

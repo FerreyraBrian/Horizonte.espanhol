@@ -1,3 +1,15 @@
+import { createA1LessonContent } from './a1LessonPlans';
+import {
+  A1_FINAL_ASSESSMENT_KEY,
+  getA1CourseProgress,
+} from './a1Progress';
+import { A2_FINAL_ASSESSMENT_KEY, a2LessonPlans, createA2LessonContent } from './a2LessonPlans';
+import { B1_FINAL_ASSESSMENT_KEY, b1LessonPlans, b1Units, createB1LessonContent } from './b1LessonPlans';
+import {
+  b2LessonPlans,
+  createB2LessonContent,
+} from './b2LessonPlans';
+
 const createId = (() => {
   let count = 0;
   return (prefix = 'id') => `${prefix}-${++count}`;
@@ -44,6 +56,8 @@ const createQuestion = ({ question, options, correctAnswer, correct, incorrect }
   question,
   options,
   correctAnswer,
+  correct,
+  incorrect,
   feedback: { correct, incorrect },
   correctFeedback: correct,
   incorrectFeedback: incorrect,
@@ -162,184 +176,235 @@ const createLessonTemplate = ({ levelSlug, lessonNum, lessonMeta = [], index = 0
     slug: `${levelSlug}-l${lessonNum}`,
     title: `Aula ${lessonNum}: Fundamentos`,
   };
-  const content = buildLessonContent(levelSlug, lessonNum);
+  const a1Content = levelSlug === 'a1' && audience === 'adult'
+    ? createA1LessonContent(index, createQuestion)
+    : null;
+  const a2Content = levelSlug === 'a2' && audience === 'adult'
+    ? createA2LessonContent(index, createQuestion)
+    : null;
+  const b1Content = levelSlug === 'b1' && audience === 'adult'
+    ? createB1LessonContent(index, createQuestion)
+    : null;
+  const b2Content = levelSlug === 'b2' && audience === 'adult'
+    ? createB2LessonContent(index, createQuestion)
+    : null;
+  const content = a1Content || a2Content || b1Content || b2Content || buildLessonContent(levelSlug, lessonNum);
+  const isGuidedCourseLesson = Boolean(a1Content || a2Content || b1Content || b2Content);
 
   return {
     id: 0,
     slug: meta.slug,
-    title: meta.title,
-    shortSummary: `Introdução ao tópico ${lessonNum} do nível ${levelLabel}.`,
-    fullSummary: `Resumo da aula ${lessonNum} do nível ${levelLabel}. Estude os conceitos e pratique o vocabulário.`,
+    title: ['a1', 'a2', 'b1', 'b2'].includes(levelSlug) ? `${lessonNum}. ${meta.title}` : meta.title,
+    shortSummary: a1Content?.objectivePt || a2Content?.objectivePt || b1Content?.objectivePt || b2Content?.objectivePt || `Introdução ao tópico ${lessonNum} do nível ${levelLabel}.`,
+    fullSummary: a1Content?.explanationPt || a2Content?.explanationPt || b1Content?.explanationPt || b2Content?.explanationPt || `Resumo da aula ${lessonNum} do nível ${levelLabel}. Estude os conceitos e pratique o vocabulário.`,
     image: 'https://placehold.co/600x400',
-    videoUrl: audience === 'kids'
+    videoUrl: isGuidedCourseLesson ? null : audience === 'kids'
       ? 'https://www.youtube.com/embed/6kgJ66n_mB4'
       : 'https://www.youtube.com/embed/hjDbeP-4h5Y',
-    slides: audience === 'kids'
+    slides: a1Content?.slides || a2Content?.slides || b1Content?.slides || b2Content?.slides || (audience === 'kids'
       ? [{ title: 'Slide', content: 'Infantil' }]
       : [
           { title: 'Slide 1', content: `Visão geral da aula ${lessonNum}.` },
           { title: 'Vocabulário', content: `Palavras-chave e expressões úteis para a aula ${lessonNum}.` },
           { title: 'Prática', content: 'Atividade guiada para fixação e uso contextual.' },
-        ],
-    resources: audience === 'kids'
+        ]),
+    resources: isGuidedCourseLesson ? [] : audience === 'kids'
       ? [{ name: 'Colorir', url: '#' }]
       : [{ name: `PDF da Aula ${lessonNum}`, url: '#' }],
-    quiz: {
+    quiz: a1Content?.quiz || a2Content?.quiz || b1Content?.quiz || b2Content?.quiz || {
       title: audience === 'kids' ? 'Jogos' : `Quiz ${levelLabel}`,
       questions: generateQuizQuestions(audience === 'kids' ? 1 : 3, audience),
     },
-    listeningExercise: buildListeningExercise(audience),
-    objectives: content.objectives,
-    vocabulary: content.vocabulary,
+    listeningExercise: a1Content?.listeningExercise || a2Content?.listeningExercise || b1Content?.listeningExercise || b2Content?.listeningExercise || buildListeningExercise(audience),
+    objectives: content.objectives || [content.objectivePt],
+    vocabulary: content.vocabulary || content.vocabularyPairs?.map(([spanish, portuguese]) => `${spanish} — ${portuguese}`) || [],
     grammarFocus: content.grammarFocus,
     isFree: levelSlug === 'a1' && lessonNum <= 5,
-    moduleId: getModuleId(index, 32),
+    moduleId: getModuleId(index, levelSlug === 'a2'
+      ? a2LessonPlans.length
+      : levelSlug === 'b1'
+        ? b1LessonPlans.length
+        : levelSlug === 'b2'
+          ? b2LessonPlans.length
+          : 32),
     orderIndex: lessonNum,
     level: levelLabel,
     courseSlug: levelSlug,
     audience,
+    isGuidedCourseLesson,
+    ...(meta.unitNumber ? {
+      unitNumber: meta.unitNumber,
+      unitTitle: meta.unitTitle,
+    } : {}),
+    ...(a1Content || a2Content || b1Content || b2Content || {}),
   };
 };
 
 const a1LessonMeta = [
-  { slug: 'a1-01-alfabeto', title: 'El Alfabeto' },
-  { slug: 'a1-02-sustantivos', title: 'Los Sustantivos' },
-  { slug: 'a1-03-adjetivos', title: 'Los Adjetivos' },
-  { slug: 'a1-04-verbos', title: 'Verbos y Pronombres' },
-  { slug: 'a1-05-adverbios', title: 'Los Adverbios' },
-  { slug: 'a1-06-preguntas', title: 'Preguntas y Números' },
-  { slug: 'a1-07-dialogando', title: 'Dialogando' },
-  { slug: 'a1-08-mundo', title: 'El Español en el Mundo' },
-  { slug: 'a1-09-saludos', title: 'Saludos y Despedidas' },
-  { slug: 'a1-10-perfil', title: 'Mi Perfil Personal' },
-  { slug: 'a1-11-rutina', title: 'Mi Rutina Diaria' },
-  { slug: 'a1-12-presente', title: 'Más Allá de la Rutina' },
-  { slug: 'a1-13-vives', title: '¿Dónde Vives?' },
-  { slug: 'a1-14-tiempo', title: '¿Qué Tiempo Hace?' },
-  { slug: 'a1-15-restaurante', title: 'En el Restaurante' },
-  { slug: 'a1-16-practiquemos', title: 'Practiquemos' },
-  { slug: 'a1-17-cocina', title: 'La Cocina Latinoamericana' },
-  { slug: 'a1-18-comprar', title: '¡A Comprar!' },
-  { slug: 'a1-19-telefono', title: 'Comunicación por Teléfono' },
-  { slug: 'a1-20-planes', title: 'Haciendo Planes' },
-  { slug: 'a1-21-imperativo', title: 'El Imperativo' },
-  { slug: 'a1-22-presente-indicativo', title: 'Presente del Indicativo' },
-  { slug: 'a1-23-gerundio', title: 'Estar + Gerundio' },
-  { slug: 'a1-24-perfecto', title: 'Pretérito Perfecto' },
-  { slug: 'a1-25-subjuntivo', title: 'Presente de Subjuntivo' },
-  { slug: 'a1-26-cuatro-presentes', title: 'Los Cuatro Presentes' },
-  { slug: 'a1-27-continuamos', title: 'Continuamos recorriendo' },
-  { slug: 'a1-28-bariloche', title: 'Lectura: Bariloche' },
-  { slug: 'a1-29-tito', title: 'Conversación con Tito' },
-  { slug: 'a1-30-preparacion', title: 'Preparación para el Éxito' },
-  { slug: 'a1-31-expresion', title: 'Expresión y Conversación' },
-  { slug: 'a1-32-proyecto-final', title: 'Proyecto Final A1' },
-];
+  {
+    unitNumber: 1,
+    unitTitle: 'Primer Encuentro',
+    lessons: [
+      ['alfabeto-espanol', 'El alfabeto español'],
+      ['vocales-pronunciacion', 'Vocales y pronunciación'],
+      ['digrafos-espanol', 'Dígrafos: CH, LL y RR'],
+      ['ortografia-sonidos', 'Ortografía y sonidos del español'],
+      ['saludos-trabalenguas', 'Saludos y trabalenguas'],
+    ],
+  },
+  {
+    unitNumber: 2,
+    unitTitle: 'El Viaje Comienza',
+    lessons: [
+      ['sustantivos-clasificacion', 'Los sustantivos: qué nombran'],
+      ['genero-sustantivos', 'Género: masculino y femenino'],
+      ['terminaciones-genero', 'Pistas para reconocer el género'],
+      ['excepciones-genero', 'Excepciones y falsos amigos de género'],
+      ['plural-sustantivos', 'El plural y la práctica de sustantivos'],
+    ],
+  },
+  {
+    unitNumber: 3,
+    unitTitle: 'Mi Gente',
+    lessons: [
+      ['pronombres-personales', 'Pronombres personales'],
+      ['tu-usted-vos', 'Tú, usted y vos'],
+      ['tratamientos-contexto', 'Elegir el tratamiento adecuado'],
+      ['acentuacion-diacritica', 'Acentuación: tú/tu y él/el'],
+      ['voseo-hispanoamerica', 'El voseo en Hispanoamérica'],
+    ],
+  },
+  {
+    unitNumber: 4,
+    unitTitle: 'Lo Que Me Mueve',
+    lessons: [
+      ['verbos-infinitivo', 'Verbos en infinitivo: -AR, -ER e -IR'],
+      ['presente-verbos-ar', 'Presente regular: verbos en -AR'],
+      ['presente-verbos-er-ir', 'Presente regular: verbos en -ER e -IR'],
+      ['rutinas-diarias', 'Rutinas y verbos reflexivos'],
+      ['habitos-presente', 'Hábitos y acciones en presente'],
+    ],
+  },
+  {
+    unitNumber: 5,
+    unitTitle: 'Rutas y Destinos',
+    lessons: [
+      ['verbo-ser', 'El verbo SER: formas y usos'],
+      ['identidad-origen', 'Identidad, nacionalidad y origen'],
+      ['profesiones-ser', 'Profesiones y ocupaciones'],
+      ['ser-estar-diferencias', 'SER y ESTAR: cómo distinguirlos'],
+      ['describir-con-ser', 'Describir personas y lugares con SER'],
+    ],
+  },
+  {
+    unitNumber: 6,
+    unitTitle: 'Mi Día a Día',
+    lessons: [
+      ['verbo-estar', 'El verbo ESTAR: formas y usos'],
+      ['ubicacion-estar', 'Ubicación y lugares'],
+      ['estados-expresiones-estar', 'Estados, emociones y expresiones con ESTAR'],
+      ['estar-gerundio', 'Estar + gerundio: acciones en curso'],
+      ['presente-perfecto', 'Presente perfecto: experiencias recientes'],
+    ],
+  },
+  {
+    unitNumber: 7,
+    unitTitle: 'Plan en Marcha',
+    lessons: [
+      ['articulos-definidos', 'Artículos definidos: el, la, los, las'],
+      ['articulos-indefinidos', 'Artículos indefinidos: un, una, unos, unas'],
+      ['articulo-neutro-lo', 'El artículo neutro LO'],
+      ['futuro-ir-a', 'Planes: IR + A + INFINITIVO'],
+      ['emails-imperativo', 'Emails, peticiones e imperativo'],
+    ],
+  },
+  {
+    unitNumber: 8,
+    unitTitle: 'Colores del Mundo',
+    lessons: [
+      ['colores-adjetivos', 'Colores y concordancia'],
+      ['muy-mucho', 'MUY y MUCHO'],
+      ['comparaciones-basicas', 'Comparaciones y excepciones'],
+      ['clima-estaciones', 'El clima y las estaciones'],
+      ['ropa-compras', 'Ropa, colores y compras'],
+    ],
+  },
+  {
+    unitNumber: 9,
+    unitTitle: 'Mi Lugar',
+    lessons: [
+      ['adverbios-tiempo', 'Adverbios de tiempo'],
+      ['adverbios-lugar', 'Adverbios de lugar'],
+      ['adverbios-modo', 'Adverbios de modo'],
+      ['adverbios-cantidad', 'Adverbios de cantidad'],
+    ],
+  },
+  {
+    unitNumber: 10,
+    unitTitle: 'Sin Fronteras',
+    lessons: [
+      ['presente-subjuntivo', 'Deseos y recomendaciones: presente de subjuntivo'],
+      ['variantes-espanol', 'El español y sus variantes'],
+      ['anti-portuñol', 'Decálogo para evitar el portuñol'],
+      ['proyecto-final-a1', 'Prova final A1'],
+    ],
+  },
+].flatMap((unit) => unit.lessons.map(([slug, title]) => ({
+  slug: `a1-${slug}`,
+  title,
+  unitNumber: unit.unitNumber,
+  unitTitle: unit.unitTitle,
+})));
 
-const a2LessonMeta = [
-  { slug: 'a2-01-ampliando', title: 'Ampliando Vocabulario' },
-  { slug: 'a2-02-familia', title: 'La Familia' },
-  { slug: 'a2-03-profesiones', title: 'Profesiones y Trabajos' },
-  { slug: 'a2-04-descripciones', title: 'Describiendo Personas' },
-  { slug: 'a2-05-pasado', title: 'Introducción al Pasado' },
-  { slug: 'a2-06-pretérito', title: 'Pretérito Indefinido' },
-  { slug: 'a2-07-comparativas', title: 'Estructuras Comparativas' },
-  { slug: 'a2-08-superlativos', title: 'Superlativos' },
-  { slug: 'a2-09-casa', title: 'Mi Casa' },
-  { slug: 'a2-10-ciudad', title: 'La Ciudad' },
-  { slug: 'a2-11-transporte', title: 'Medios de Transporte' },
-  { slug: 'a2-12-direcciones', title: 'Dando Direcciones' },
-  { slug: 'a2-13-comida', title: 'Comida y Bebida' },
-  { slug: 'a2-14-recetas', title: 'Siguiendo Recetas' },
-  { slug: 'a2-15-compras', title: 'De Compras' },
-  { slug: 'a2-16-dinero', title: 'Dinero y Precios' },
-  { slug: 'a2-17-tiempo-clima', title: 'Tiempo y Clima' },
-  { slug: 'a2-18-vacaciones', title: 'Planeando Vacaciones' },
-  { slug: 'a2-19-viajes', title: 'Experiencias de Viaje' },
-  { slug: 'a2-20-deportes', title: 'Deportes y Ocio' },
-  { slug: 'a2-21-cine', title: 'Cine y Entretenimiento' },
-  { slug: 'a2-22-musica', title: 'Música y Arte' },
-  { slug: 'a2-23-salud', title: 'Salud y Bienestar' },
-  { slug: 'a2-24-medico', title: 'Yendo al Médico' },
-  { slug: 'a2-25-emociones', title: 'Expresando Emociones' },
-  { slug: 'a2-26-preferencias', title: 'Gustos y Preferencias' },
-  { slug: 'a2-27-futuro', title: 'Futuro Simple' },
-  { slug: 'a2-28-planes-futuros', title: 'Planes para el Futuro' },
-  { slug: 'a2-29-tecnologia', title: 'Tecnología' },
-  { slug: 'a2-30-revision', title: 'Revisión Integral' },
-  { slug: 'a2-31-conversacion', title: 'Diálogos Prácticos' },
-  { slug: 'a2-32-proyecto-final', title: 'Proyecto Final A2' },
-];
+const a2LessonMeta = a2LessonPlans.map((lesson, index) => {
+  const lessonNumber = String(index + 11).padStart(2, '0');
+  const slugTitle = index === a2LessonPlans.length - 1
+    ? 'presentar-y-responder-preguntas'
+    : lesson.title
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
 
-const b1LessonMeta = [
-  { slug: 'b1-01-conectores', title: 'Conectores Discursivos' },
-  { slug: 'b1-02-argumentacion', title: 'Argumentación Básica' },
-  { slug: 'b1-03-opinion', title: 'Expresando Opiniones' },
-  { slug: 'b1-04-acuerdo', title: 'Acuerdo y Desacuerdo' },
-  { slug: 'b1-05-narrativa', title: 'Narrativa en Pasado' },
-  { slug: 'b1-06-condicionales', title: 'Oraciones Condicionales' },
-  { slug: 'b1-07-hipotesis', title: 'Hipótesis y Suposiciones' },
-  { slug: 'b1-08-subjuntivo', title: 'Subjuntivo Presente' },
-  { slug: 'b1-09-cultura', title: 'Culturas Hispanohablantes' },
-  { slug: 'b1-10-tradiciones', title: 'Tradiciones y Celebraciones' },
-  { slug: 'b1-11-sociedad', title: 'Temas Sociales' },
-  { slug: 'b1-12-problemas', title: 'Problemas Contemporáneos' },
-  { slug: 'b1-13-literatura', title: 'Literatura Española' },
-  { slug: 'b1-14-autores', title: 'Autores Latinoamericanos' },
-  { slug: 'b1-15-cine-film', title: 'Cine Hispano' },
-  { slug: 'b1-16-critica', title: 'Análisis Crítico' },
-  { slug: 'b1-17-historia', title: 'Historia de España' },
-  { slug: 'b1-18-geografia', title: 'Geografía de América Latina' },
-  { slug: 'b1-19-economia', title: 'Economía y Comercio' },
-  { slug: 'b1-20-trabajo', title: 'Mundo Laboral' },
-  { slug: 'b1-21-emprendimiento', title: 'Emprendimiento' },
-  { slug: 'b1-22-educacion', title: 'Sistemas Educativos' },
-  { slug: 'b1-23-medios', title: 'Medios de Comunicación' },
-  { slug: 'b1-24-publicidad', title: 'Publicidad y Marketing' },
-  { slug: 'b1-25-ambiente', title: 'Cuestiones Ambientales' },
-  { slug: 'b1-26-sostenibilidad', title: 'Desarrollo Sostenible' },
-  { slug: 'b1-27-tecnologia-moderna', title: 'Tecnología Moderna' },
-  { slug: 'b1-28-redes-sociales', title: 'Redes Sociales' },
-  { slug: 'b1-29-debate', title: 'Debates Estructurados' },
-  { slug: 'b1-30-presentacion', title: 'Presentaciones Orales' },
-  { slug: 'b1-31-escritura', title: 'Escritura Formal' },
-  { slug: 'b1-32-proyecto-final', title: 'Proyecto Final B1' },
-];
+  return {
+    slug: `a2-${lessonNumber}-${slugTitle}`,
+    title: lesson.title,
+    unitNumber: lesson.unitNumber,
+    unitTitle: lesson.unitTitle,
+  };
+});
 
-const b2LessonMeta = [
-  { slug: 'b2-01-lenguaje', title: 'Matices del Lenguaje' },
-  { slug: 'b2-02-estilo', title: 'Estilos Retóricos' },
-  { slug: 'b2-03-textos', title: 'Análisis de Textos' },
-  { slug: 'b2-04-escritura-avanzada', title: 'Escritura Avanzada' },
-  { slug: 'b2-05-expresion-compleja', title: 'Expresión Compleja' },
-  { slug: 'b2-06-registro', title: 'Registro Formal e Informal' },
-  { slug: 'b2-07-pragmatica', title: 'Pragmática del Lenguaje' },
-  { slug: 'b2-08-idiomatismos', title: 'Expresiones Idiomáticas' },
-  { slug: 'b2-09-literatura-especializada', title: 'Literatura Especializada' },
-  { slug: 'b2-10-poesia', title: 'Poesía Hispana' },
-  { slug: 'b2-11-ensayo', title: 'Ensayo Filosófico' },
-  { slug: 'b2-12-periodismo', title: 'Periodismo de Opinión' },
-  { slug: 'b2-13-ciencia', title: 'Lenguaje Científico' },
-  { slug: 'b2-14-tecnologia-experto', title: 'Tecnología Especializada' },
-  { slug: 'b2-15-negocios', title: 'Español de Negocios' },
-  { slug: 'b2-16-diplomatico', title: 'Lenguaje Diplomático' },
-  { slug: 'b2-17-derecho', title: 'Español Jurídico' },
-  { slug: 'b2-18-medicina', title: 'Español Médico' },
-  { slug: 'b2-19-academia', title: 'Español Académico' },
-  { slug: 'b2-20-investigacion', title: 'Investigación y Análisis' },
-  { slug: 'b2-21-argumentacion-avanzada', title: 'Argumentación Avanzada' },
-  { slug: 'b2-22-critica-profunda', title: 'Crítica Profunda' },
-  { slug: 'b2-23-nuance', title: 'Matización de Ideas' },
-  { slug: 'b2-24-ambiguedad', title: 'Ambigüedad Intencional' },
-  { slug: 'b2-25-ironia', title: 'Ironía y Sarcasmo' },
-  { slug: 'b2-26-sutileza', title: 'Sutileza Lingüística' },
-  { slug: 'b2-27-coherencia', title: 'Coherencia Textual' },
-  { slug: 'b2-28-cohesion', title: 'Cohesión Avanzada' },
-  { slug: 'b2-29-oratoria', title: 'Oratoria Persuasiva' },
-  { slug: 'b2-30-debate-experto', title: 'Debate de Expertos' },
-  { slug: 'b2-31-negociacion', title: 'Negociación Efectiva' },
-  { slug: 'b2-32-proyecto-final', title: 'Proyecto Final B2' },
-];
+const b1LessonMeta = b1LessonPlans.map((lesson, index) => {
+  const lessonNumber = String(index + 1).padStart(2, '0');
+  const slugTitle = index === b1LessonPlans.length - 1
+    ? 'preparacion-integral-para-el-examen-b1'
+    : lesson.title
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+  return {
+    slug: `b1-${lessonNumber}-${slugTitle}`,
+    title: lesson.title,
+    unitNumber: lesson.unitNumber,
+    unitTitle: lesson.unitTitle,
+  };
+});
+
+const b2LessonMeta = b2LessonPlans.map((plan, index) => ({
+  slug: `b2-${String(index + 1).padStart(2, '0')}-${plan.title
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')}`,
+  title: plan.title,
+  unitNumber: plan.unitNumber,
+  unitTitle: plan.unitTitle,
+}));
 
 const c1LessonMeta = [
   { slug: 'c1-01-precisión', title: 'Precisión Léxica' },
@@ -425,6 +490,9 @@ const generateLessons = (levelSlug, count, lessonMeta = []) => {
     return {
       ...template,
       id: ++lessonIdCounter,
+      ...(lessonMeta[index] && ['a1', 'a2', 'b1', 'b2'].includes(levelSlug) ? {
+        title: `${lessonNum}. ${lessonMeta[index].title}`,
+      } : {}),
       moduleId: getModuleId(index, count),
     };
   });
@@ -444,23 +512,38 @@ const buildEvaluations = (courseSlug, lessonCount) => [
     requiredLesson: Math.min(18, lessonCount),
   },
   {
-    title: `Avaliação Final (Aula ${lessonCount})`,
+    title: `Prova final ${courseSlug.toUpperCase()} · Aula ${lessonCount}`,
     status: 'Bloqueada',
     slug: `${courseSlug}-eval3`,
     requiredLesson: lessonCount,
+    isFinal: true,
   },
 ];
 
+const buildModuleEvaluations = (courseSlug, lessonCount) => (
+  buildEvaluations(courseSlug, lessonCount).slice(0, 2)
+);
+
+const a1Lessons = generateLessons('a1', a1LessonMeta.length, a1LessonMeta);
+const a2Lessons = generateLessons('a2', a2LessonMeta.length, a2LessonMeta)
+  .map((lesson, index) => ({
+    ...lesson,
+    id: a1Lessons.length + 11 + index,
+  }));
+lessonIdCounter = a2Lessons[a2Lessons.length - 1].id;
+
 export const courses = [
-  { level: 'A1', slug: 'a1', title: 'Iniciante', lessons: generateLessons('a1', 32, a1LessonMeta) },
-  { level: 'A2', slug: 'a2', title: 'Básico', lessons: generateLessons('a2', 32, a2LessonMeta) },
-  { level: 'B1', slug: 'b1', title: 'Intermediário', lessons: generateLessons('b1', 32, b1LessonMeta) },
-  { level: 'B2', slug: 'b2', title: 'Int. Avançado', lessons: generateLessons('b2', 32, b2LessonMeta) },
+  { level: 'A1', slug: 'a1', title: 'Iniciante', lessons: a1Lessons },
+  { level: 'A2', slug: 'a2', title: 'Básico', lessons: a2Lessons },
+  { level: 'B1', slug: 'b1', title: 'Intermediário', lessons: generateLessons('b1', b1LessonMeta.length, b1LessonMeta) },
+  { level: 'B2', slug: 'b2', title: 'Int. Avançado', lessons: generateLessons('b2', b2LessonPlans.length, b2LessonMeta) },
   { level: 'C1', slug: 'c1', title: 'Avançado', lessons: generateLessons('c1', 32, c1LessonMeta) },
   { level: 'C2', slug: 'c2', title: 'Fluente', lessons: generateLessons('c2', 32, c2LessonMeta) },
 ].map((course) => ({
   ...course,
-  evaluations: buildEvaluations(course.slug, course.lessons.length),
+  evaluations: ['a1', 'a2', 'b1', 'b2'].includes(course.slug)
+    ? buildModuleEvaluations(course.slug, course.lessons.length)
+    : buildEvaluations(course.slug, course.lessons.length),
 }));
 
 const generateKidsLessons = (levelSlug, count) => {
@@ -499,8 +582,8 @@ export const lessons = courses.flatMap((course) => course.lessons);
 export const allLessons = [...lessons, ...kidsCourses.flatMap((course) => course.lessons)];
 
 export const defaultUserProgress = {
-  completedLessons: lessons.slice(0, 5).map((lesson) => lesson.id),
-  currentLesson: lessons[5]?.id ?? lessons[0]?.id ?? 1,
+  completedLessons: [],
+  currentLesson: lessons[0]?.id ?? 1,
 };
 
 // ============================================
@@ -511,17 +594,16 @@ export const getUserProgress = () => {
   const saved = localStorage.getItem('completed_lessons');
   const completedLessons = saved ? JSON.parse(saved) : [...defaultUserProgress.completedLessons];
   
-  // Calcular progresso percentual
-  const totalLessons = lessons.length;
-  const progress = totalLessons > 0 ? Math.round((completedLessons.length / totalLessons) * 100) : 0;
-  
   // Determinar lição atual (primeira não completada)
   const currentLesson = lessons.find(lesson => !completedLessons.includes(lesson.id))?.id ?? lessons[0]?.id ?? 1;
+  const a1Progress = getA1CourseProgress(completedLessons, courses.find((course) => course.slug === 'a1').lessons);
+  const progress = a1Progress.percentage;
   
   return {
     completedLessons,
     currentLesson,
-    progress
+    progress,
+    a1Progress,
   };
 };
 
@@ -531,18 +613,16 @@ export const saveCompletedLesson = (lessonId) => {
     completed.push(lessonId);
     localStorage.setItem('completed_lessons', JSON.stringify(completed));
     
-    // Atualizar percentual de progresso
-    const totalLessons = lessons.length;
-    const progress = Math.round((completed.length / totalLessons) * 100);
-    localStorage.setItem('user_progress_percentage', progress.toString());
+    const a1Progress = getA1CourseProgress(completed, courses.find((course) => course.slug === 'a1').lessons);
+    localStorage.setItem('user_progress_percentage', a1Progress.percentage.toString());
   }
   return completed;
 };
 
 export const updateUserProgress = () => {
   const completed = JSON.parse(localStorage.getItem('completed_lessons') || '[]');
-  const totalLessons = lessons.length;
-  const progress = totalLessons > 0 ? Math.round((completed.length / totalLessons) * 100) : 0;
+  const a1Progress = getA1CourseProgress(completed, courses.find((course) => course.slug === 'a1').lessons);
+  const progress = a1Progress.percentage;
   const currentLesson = lessons.find(lesson => !completed.includes(lesson.id))?.id ?? lessons[0]?.id ?? 1;
   
   localStorage.setItem('user_progress_percentage', progress.toString());
@@ -550,30 +630,39 @@ export const updateUserProgress = () => {
   return { 
     completedLessons: completed, 
     currentLesson,
-    progress 
+    progress,
+    a1Progress,
   };
 };
 
 export const resetUserProgress = () => {
   localStorage.removeItem('completed_lessons');
   localStorage.removeItem('user_progress_percentage');
+  localStorage.removeItem(A1_FINAL_ASSESSMENT_KEY);
+  localStorage.removeItem(A2_FINAL_ASSESSMENT_KEY);
+  localStorage.removeItem(B1_FINAL_ASSESSMENT_KEY);
+  for (let unitNumber = 1; unitNumber <= 10; unitNumber += 1) {
+    localStorage.removeItem(`a2_assessment_unit_${unitNumber}`);
+  }
   return getUserProgress();
 };
 
 // Função para obter estatísticas do usuário
 export const getUserStats = () => {
-  const { completedLessons, progress } = getUserProgress();
-  const totalLessons = lessons.length;
-  const remainingLessons = totalLessons - completedLessons.length;
+  const { completedLessons, progress, a1Progress } = getUserProgress();
+  const a1Lessons = courses.find((course) => course.slug === 'a1').lessons;
+  const totalLessons = a1Lessons.length;
+  const remainingLessons = totalLessons - a1Progress.completedCount;
   
   // Calcular tempo total estimado de estudo (25 min por lição)
-  const estimatedStudyTime = completedLessons.length * 25;
+  const estimatedStudyTime = a1Progress.completedCount * 25;
   
   return {
     totalLessons,
-    completedLessons: completedLessons.length,
+    completedLessons: a1Progress.completedCount,
     remainingLessons,
     progress,
+    a1Progress,
     estimatedStudyTime,
     currentLevel: getCurrentLevel(completedLessons)
   };
@@ -582,12 +671,12 @@ export const getUserStats = () => {
 // Função auxiliar para determinar nível atual baseado no progresso
 const getCurrentLevel = (completedLessons) => {
   const levelThresholds = [
-    { level: 'C2', required: 192 },  // 192 lições (6 níveis x 32)
-    { level: 'C1', required: 160 },
-    { level: 'B2', required: 128 },
-    { level: 'B1', required: 96 },
-    { level: 'A2', required: 64 },
-    { level: 'A1', required: 32 },
+    { level: 'C2', required: 208 },
+    { level: 'C1', required: 176 },
+    { level: 'B2', required: 144 },
+    { level: 'B1', required: 112 },
+    { level: 'A2', required: 80 },
+    { level: 'A1', required: 48 },
     { level: 'Iniciante', required: 0 }
   ];
   

@@ -11,7 +11,9 @@ const AdminAppShell = ({ children }) => {
   const isActive = (path) => location.pathname === path;
   const isDashboardActive = ['/painel', '/admin/dashboard'].includes(location.pathname);
   const isResourcesActive = ['/admin/recursos', '/admin/materiais'].includes(location.pathname);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => (
+    window.innerWidth < 1024 || localStorage.getItem('adminSidebarCollapsed') === '1'
+  ));
   const [theme, setTheme] = useState('light');
   const [mounted, setMounted] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -21,8 +23,22 @@ const AdminAppShell = ({ children }) => {
     const storedTheme = localStorage.getItem('theme') || 'light';
     const storedSidebar = localStorage.getItem('adminSidebarCollapsed');
     setTheme(storedTheme);
-    setSidebarCollapsed(storedSidebar === '1');
+    setSidebarCollapsed(window.innerWidth < 1024 || storedSidebar === '1');
     document.documentElement.classList.toggle('dark', storedTheme === 'dark');
+  }, []);
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth < 1024) {
+        setSidebarCollapsed(true);
+        return;
+      }
+
+      setSidebarCollapsed(localStorage.getItem('adminSidebarCollapsed') === '1');
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
   const toggleTheme = (newTheme) => {

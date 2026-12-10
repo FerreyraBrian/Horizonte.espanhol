@@ -35,7 +35,7 @@
   z-index: 1;
   font-size: 2.25rem;
   font-weight: 700;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: #ffffff;
   letter-spacing: 0.02em;
   margin-bottom: 0.4rem;
@@ -170,7 +170,7 @@
 }
 
 .admin-section-head h2 {
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   font-size: 1.45rem;
   font-weight: 600;
   color: #111827;
@@ -234,7 +234,7 @@
 
 .students-progress-hero h1 {
   margin: 0.9rem 0 0;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   font-size: clamp(2rem, 3vw, 3rem);
   line-height: 1.03;
   color: #0f172a;
@@ -302,7 +302,7 @@
 .students-progress-panel-head h2 {
   margin: 0.8rem 0 0;
   color: #0f172a;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   font-size: 1.28rem;
   line-height: 1.25;
 }
@@ -1326,7 +1326,7 @@
 .hero-title {
   font-size: 3rem;
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   letter-spacing: -0.025em;
   color: #111827;
   margin-bottom: 1rem;
@@ -1341,7 +1341,7 @@
 .hero-subtitle {
   font-size: 1.5rem;
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: rgba(59, 130, 246, 0.8);
   text-transform: uppercase;
   letter-spacing: 0.2em;
@@ -1396,7 +1396,7 @@
   margin: 0.75rem 0 0.5rem;
   color: #fff;
   font-size: 2rem;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
 }
 
 .admin-resource-hero p {
@@ -1908,7 +1908,7 @@
 
 .feature-title {
   font-size: 1.25rem;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   font-weight: bold;
 }
 
@@ -1936,7 +1936,7 @@
 
 .community-title {
   font-size: 1.5rem;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   font-weight: bold;
 }
 
@@ -1963,7 +1963,7 @@
 .dashboard-title {
   font-size: 1.875rem;
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
 }
 
 @media (min-width: 768px) {
@@ -1994,7 +1994,7 @@
 }
 
 .progress-title {
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   font-size: 1.5rem;
   font-weight: 600;
   color: #111827;
@@ -2151,7 +2151,7 @@
   color: #fff;
   font-size: clamp(2rem, 2.3vw, 2.55rem);
   line-height: 1.08;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
 }
 
 .admin-notice-hero p {
@@ -2268,7 +2268,7 @@
 .admin-notice-panel-header h2 {
   margin: 0;
   font-size: 1.2rem;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
 }
 
 .admin-notice-panel-header p {
@@ -2444,7 +2444,7 @@
 }
 
 .learning-path-title {
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   font-size: 1.5rem;
   font-weight: 600;
   color: #111827;
@@ -2493,14 +2493,14 @@
 .level-title {
   font-size: 1.25rem;
   font-weight: 600;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: #111827;
 }
 
 .lessons-grid {
   margin-top: 1rem;
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   padding-left: 2rem;
   border-left: 2px solid #3b82f6;
@@ -2509,19 +2509,19 @@
 
 @media (min-width: 768px) {
   .lessons-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (min-width: 1024px) {
   .lessons-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (min-width: 1280px) {
   .lessons-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -2620,7 +2620,7 @@
 .kids-header h1 {
   font-size: 1.875rem;
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: #3b82f6;
 }
 
@@ -2659,7 +2659,7 @@
 }
 
 .kids-section-title {
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   font-size: 1.5rem;
   font-weight: 600;
   color: #111827;
@@ -2725,7 +2725,7 @@
 .kids-level-title {
   font-size: 1.25rem;
   font-weight: 600;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: #111827;
 }
 
@@ -2867,7 +2867,7 @@
   margin: 0;
   font-size: 1.875rem;
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: #0f172a;
 }
 
@@ -3396,7 +3396,7 @@
 .admin-title {
   font-size: 1.25rem;
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: #3b82f6;
 }
 
@@ -3529,7 +3529,8 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  width: 100%;
+  width: auto;
+  min-width: 0;
   margin-left: 0;
   transition: margin-left 0.28s ease;
 }
@@ -3887,7 +3888,7 @@
 .app-sidebar-title {
   font-size: 1.25rem;
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: #3b82f6;
 }
 
@@ -4546,7 +4547,7 @@
 .evaluations-header h1 {
   font-size: 1.875rem;
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: #3b82f6;
 }
 
@@ -4573,7 +4574,7 @@
 }
 
 .evaluations-section-title {
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   font-size: 1.5rem;
   font-weight: 600;
   color: #111827;
@@ -4636,7 +4637,7 @@
 .evaluations-level-title {
   font-size: 1.25rem;
   font-weight: 600;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-body);
   color: #111827;
 }
 
@@ -4785,24 +4786,29 @@
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background: linear-gradient(to top right, rgba(59, 130, 246, 0.1), rgba(255, 255, 255, 0), rgba(251, 191, 36, 0.1));
-  padding: 1.5rem;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(100, 181, 216, 0.2), transparent 32%),
+    radial-gradient(circle at 82% 88%, rgba(255, 183, 0, 0.14), transparent 30%),
+    linear-gradient(135deg, #012561, #001b3c);
+  padding: clamp(1rem, 4vw, 2.5rem);
 }
 
 .login-card {
   width: 100%;
-  max-width: 28rem;
+  max-width: 31rem;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2rem;
+  gap: clamp(1.25rem, 3vw, 2rem);
 }
 
 .login-logo {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: 0.8rem;
+  color: #ffffff;
+  text-decoration: none;
 }
 
 .login-logo-circle {
@@ -4811,12 +4817,22 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 6rem;
-  height: 6rem;
-  background-color: rgba(59, 130, 246, 0.1);
+  width: 5.75rem;
+  height: 5.75rem;
+  background-color: rgba(255, 255, 255, 0.1);
   color: #f59e0b;
   border-radius: 50%;
+  border: 1px solid rgba(255, 183, 0, 0.42);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.24);
   transition: transform 0.5s ease;
+}
+
+.login-brand-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
 }
 
 .login-logo:hover .login-logo-circle {
@@ -4845,18 +4861,19 @@
 }
 
 .login-title {
-  font-size: 2.25rem;
+  font-size: clamp(1.8rem, 5vw, 2.35rem);
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-brand-serif);
   letter-spacing: -0.025em;
   text-align: center;
+  color: #ffffff;
 }
 
 .login-subtitle {
-  font-size: 1.125rem;
+  font-size: 0.82rem;
   font-weight: bold;
-  font-family: 'Oswald', sans-serif;
-  color: rgba(59, 130, 246, 0.8);
+  font-family: var(--font-brand-sans);
+  color: #ffcf55;
   text-transform: uppercase;
   letter-spacing: 0.2em;
   text-align: center;
@@ -4865,31 +4882,35 @@
 .login-form-card {
   width: 100%;
   background-color: #ffffff;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
-  border-radius: 0.5rem;
-  border: 1px solid #e5e7eb;
+  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.52);
+  border-radius: 1.1rem;
+  border: 1px solid rgba(100, 181, 216, 0.42);
+  overflow: hidden;
 }
 
 .login-form-header {
-  padding: 1.5rem;
+  padding: clamp(1.2rem, 4vw, 1.75rem);
   text-align: center;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid #d5e1eb;
+  background: linear-gradient(135deg, #ffffff, #f3f7fb);
 }
 
 .login-form-title {
   font-size: 1.5rem;
-  font-family: 'Oswald', sans-serif;
+  font-family: var(--font-brand-serif);
   font-weight: bold;
-  color: #111827;
+  color: #102a43;
 }
 
 .login-form-description {
-  color: #4b5563;
+  color: #486581;
   margin-top: 0.5rem;
+  font-size: 0.93rem;
+  line-height: 1.6;
 }
 
 .login-form-content {
-  padding: 1.5rem;
+  padding: clamp(1.2rem, 4vw, 1.75rem);
 }
 
 .login-form {
@@ -4907,29 +4928,29 @@
 .login-label {
   font-size: 0.875rem;
   font-weight: 500;
-  color: #374151;
+  color: #29465f;
 }
 
 .login-input {
   width: 100%;
   height: 3rem;
   padding: 0 0.75rem;
-  border: 1px solid #d1d5db;
-  border-radius: 0.375rem;
+  border: 1px solid #c5d4e1;
+  border-radius: 0.65rem;
   background-color: #ffffff;
   color: #111827;
   font-size: 0.875rem;
 }
 
 .login-input::placeholder {
-  color: #6b7280;
+  color: #627d98;
 }
 
 .login-input:focus {
   outline: none;
   ring: 2px;
-  ring-color: #3b82f6;
-  border-color: transparent;
+  box-shadow: 0 0 0 3px rgba(100, 181, 216, 0.24);
+  border-color: #64b5d8;
 }
 
 .login-input-row {
@@ -4940,7 +4961,7 @@
 
 .login-forgot-link {
   font-size: 0.75rem;
-  color: #3b82f6;
+  color: #012561;
   text-decoration: none;
   font-weight: 600;
 }
@@ -4954,34 +4975,34 @@
   align-items: center;
   gap: 0.5rem;
   font-size: 0.875rem;
-  color: #dc2626;
+  color: #b42318;
   font-weight: bold;
   padding: 0.75rem;
-  background-color: #fef2f2;
+  background-color: #fff1f0;
   border-radius: 0.5rem;
 }
 
 .login-submit-btn {
   width: 100%;
   height: 3rem;
-  background-color: #3b82f6;
+  background-color: #ff4d3b;
   color: #ffffff;
   font-weight: bold;
   font-size: 1.125rem;
-  border-radius: 0.375rem;
+  border-radius: 0.65rem;
   border: none;
   cursor: pointer;
   transition: background-color 0.2s;
 }
 
 .login-submit-btn:hover {
-  background-color: rgba(59, 130, 246, 0.9);
+  background-color: #e63b2e;
 }
 
 .login-submit-btn:focus {
   outline: none;
   ring: 2px;
-  ring-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(255, 183, 0, 0.35);
   ring-offset: 2px;
 }
 
@@ -4989,16 +5010,16 @@
   margin-top: 1.5rem;
   text-align: center;
   font-size: 0.875rem;
-  color: #4b5563;
+  color: #486581;
 }
 
 .login-register-link {
-  color: #3b82f6;
+  color: #012561;
   font-weight: bold;
   text-decoration: none;
 }
 
 .login-register-link:hover {
-  color: rgba(59, 130, 246, 0.8);
+  color: #ff4d3b;
   text-decoration: underline;
 }

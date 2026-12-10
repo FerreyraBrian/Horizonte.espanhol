@@ -30,7 +30,7 @@ const ContactPage = () => {
     email: user?.email || '',
   }));
   const [emailError, setEmailError] = useState('');
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submissionStatus, setSubmissionStatus] = useState('idle');
 
   useEffect(() => {
     setFormData((prev) => ({
@@ -57,8 +57,9 @@ const ContactPage = () => {
     return true;
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    const form = event.currentTarget;
 
     if (!validateEmail(formData.email.trim())) {
       toast({
@@ -85,6 +86,39 @@ const ContactPage = () => {
       return;
     }
 
+    if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+      setSubmissionStatus('preview');
+      return;
+    }
+
+    setSubmissionStatus('submitting');
+    const encodedFormData = new URLSearchParams();
+    new FormData(form).forEach((value, key) => {
+      if (typeof value === 'string') {
+        encodedFormData.append(key, value);
+      }
+    });
+
+    try {
+      const response = await fetch('/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: encodedFormData.toString(),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Contact form submission failed with status ${response.status}`);
+      }
+    } catch (error) {
+      console.error('Could not submit contact form', error);
+      setSubmissionStatus('error');
+      toast({
+        title: 'Não foi possível enviar',
+        description: 'Tente novamente mais tarde.',
+      });
+      return;
+    }
+
     const createdMessage = contactMessageService.create(payload);
 
     if (createdMessage) {
@@ -94,21 +128,19 @@ const ContactPage = () => {
         type: 'contact_message',
         activity: `Enviou uma mensagem para a administração: “${payload.subject}”.`,
       });
-
-      setFormData({
-        ...initialFormState,
-        name: user?.name || payload.name,
-        email: user?.email || payload.email,
-      });
-
-      setIsSubmitted(true);
-      setTimeout(() => setIsSubmitted(false), 5000);
-
-      toast({
-        title: 'Mensagem enviada ao admin',
-        description: 'A administração recebeu seu contato e deve retornar em até 1 dia útil.',
-      });
     }
+
+    setFormData({
+      ...initialFormState,
+      name: user?.name || payload.name,
+      email: user?.email || payload.email,
+    });
+    setSubmissionStatus('success');
+
+    toast({
+      title: 'Mensagem enviada',
+      description: 'Recebemos sua solicitação e entraremos em contato em até 1 dia útil.',
+    });
   };
 
   return (
@@ -177,7 +209,23 @@ const ContactPage = () => {
         
         {/* ========== COLUNA ESQUERDA - FORMULÁRIO ========== */}
         <div className="lg:col-span-2 order-1">
-          <form id="formulario-contato" onSubmit={handleSubmit} className="contact-form-panel bg-white dark:bg-slate-900 rounded-xl shadow-md p-6">
+          <form
+            id="formulario-contato"
+            name="contato-aluno"
+            method="POST"
+            action="/"
+            data-netlify="true"
+            netlify-honeypot="bot-field"
+            onSubmit={handleSubmit}
+            className="contact-form-panel bg-white dark:bg-slate-900 rounded-xl shadow-md p-6"
+          >
+            <input type="hidden" name="form-name" value="contato-aluno" />
+            <input type="hidden" name="_subject" value="Nova mensagem de suporte - Horizonte Espanhol" />
+            <input type="hidden" name="userId" value={user?.id || formData.email.trim()} />
+            <div hidden>
+              <label htmlFor="contact-bot-field">Não preencha este campo</label>
+              <input id="contact-bot-field" name="bot-field" tabIndex={-1} autoComplete="off" />
+            </div>
             
             {/* Título do formulário */}
             <div className="mb-6 pb-3 border-b border-slate-200 dark:border-slate-700">
@@ -201,6 +249,7 @@ const ContactPage = () => {
                   </label>
                   <input
                     type="text"
+                    name="name"
                     value={formData.name}
                     onChange={handleChange('name')}
                     placeholder="Seu nome"
@@ -214,6 +263,7 @@ const ContactPage = () => {
                   </label>
                   <input
                     type="email"
+                    name="email"
                     value={formData.email}
                     onChange={handleChange('email')}
                     onBlur={(e) => validateEmail(e.target.value)}
@@ -234,6 +284,7 @@ const ContactPage = () => {
                     Categoria
                   </label>
                   <select
+                    name="category"
                     value={formData.category}
                     onChange={handleChange('category')}
                     className="w-full px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
@@ -250,6 +301,7 @@ const ContactPage = () => {
                   </label>
                   <input
                     type="text"
+                    name="subject"
                     value={formData.subject}
                     onChange={handleChange('subject')}
                     placeholder="Resumo da sua mensagem"
@@ -265,6 +317,7 @@ const ContactPage = () => {
                   Mensagem <span className="text-red-500">*</span>
                 </label>
                 <textarea
+                  name="message"
                   value={formData.message}
                   onChange={handleChange('message')}
                   placeholder="Escreva sua mensagem para o administrador..."
@@ -277,25 +330,41 @@ const ContactPage = () => {
               {/* Botão de envio e informação complementar */}
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-4 border-t border-slate-200 dark:border-slate-700">
                 <div className="flex items-center gap-2">
-                  {isSubmitted && (
+                  {submissionStatus === 'success' && (
                     <div className="flex items-center gap-2 text-green-600 text-sm">
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>Mensagem enviada com sucesso!</span>
+                      <span>Solicitação enviada. Nossa equipe entrará em contato em até 1 dia útil.</span>
                     </div>
                   )}
-                  {!isSubmitted && (
+                  {submissionStatus === 'preview' && (
+                    <p role="status" className="text-sm text-slate-600 dark:text-slate-400">
+                      Prévia local: a mensagem não foi enviada. O envio será ativado no site publicado.
+                    </p>
+                  )}
+                  {submissionStatus === 'error' && (
+                    <p role="alert" className="text-sm text-red-600">
+                      Não foi possível enviar sua mensagem. Tente novamente.
+                    </p>
+                  )}
+                  {submissionStatus === 'idle' && (
                     <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
                       <ShieldCheck className="h-3.5 w-3.5" />
-                      Ao enviar, sua mensagem fica registrada como um contato oficial do aluno
+                      Sua mensagem será enviada à equipe da Horizonte Espanhol
+                    </p>
+                  )}
+                  {submissionStatus === 'submitting' && (
+                    <p role="status" className="text-sm text-slate-600 dark:text-slate-400">
+                      Enviando sua mensagem...
                     </p>
                   )}
                 </div>
                 <button
                   type="submit"
+                  disabled={submissionStatus === 'submitting'}
                   className="contact-submit-btn inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-gradient-to-r from-primary to-primary-dark hover:from-primary-dark hover:to-primary-dark text-white font-semibold rounded-lg transition-all duration-200 shadow-md hover:shadow-lg"
                 >
                   <Send className="h-4 w-4" />
-                  <span>Enviar mensagem</span>
+                  <span>{submissionStatus === 'submitting' ? 'Enviando...' : 'Enviar mensagem'}</span>
                 </button>
               </div>
             </div>

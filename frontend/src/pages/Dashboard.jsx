@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Lock, PlayCircle, ClipboardCheck, GraduationCap, ChevronDown, ChevronRight } from 'lucide-react';
 import { courses as courseCatalog } from '../services/mockData';
+import { getA2FinalAssessmentResult } from '../services/a2LessonPlans';
+import { getB1FinalAssessmentResult } from '../services/b1LessonPlans';
 
 const Dashboard = ({ userProgress, lessons: enrichedLessons }) => {
   const [expandedLevels, setExpandedLevels] = useState(['a1']);
@@ -11,14 +13,21 @@ const Dashboard = ({ userProgress, lessons: enrichedLessons }) => {
 
     return courseCatalog.map((course, index) => ({
       ...course,
-      isLocked: index > 0,
+      isLocked: index > 3,
       lessons: course.lessons.map((lesson) => lessonsBySlug.get(lesson.slug) || { ...lesson, status: 'locked' }),
     }));
   }, [enrichedLessons]);
 
-  const totalLessons = enrichedLessons.length;
-  const completedLessonsCount = userProgress.completedLessons.length;
-  const progressPercentage = totalLessons > 0 ? (completedLessonsCount / totalLessons) * 100 : 0;
+  const a1Course = courseCatalog.find((course) => course.slug === 'a1');
+  const totalLessons = a1Course.lessons.length;
+  const completedLessonsCount = userProgress.a1Progress?.completedCount
+    ?? a1Course.lessons.filter((lesson) => userProgress.completedLessons.includes(lesson.id)).length;
+  const progressPercentage = userProgress.a1Progress?.percentage
+    ?? Math.min(99, Math.round((completedLessonsCount / totalLessons) * 100));
+  const finalAssessmentPassed = userProgress.a1Progress?.finalAssessmentPassed ?? false;
+  const getCourseCompletedCount = (course) => course.lessons.filter((lesson) => (
+    userProgress.completedLessons.includes(lesson.id)
+  )).length;
 
   const toggleLevel = (levelSlug) => {
     setExpandedLevels((prev) =>
@@ -73,13 +82,13 @@ const Dashboard = ({ userProgress, lessons: enrichedLessons }) => {
         <div className="progress-header">
           <div>
             <h2 className="progress-title">Resumo do seu Trabalho</h2>
-            <p className="progress-description">Veja o reflexo da sua dedicação constante.</p>
+            <p className="progress-description">Acompanhe suas 48 aulas. A aula 48 é a prova final do A1.</p>
           </div>
           <GraduationCap className="h-10 w-10 text-orange-500" />
         </div>
         <div className="pt-4">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-sm font-semibold text-primary">Progresso Geral</span>
+            <span className="text-sm font-semibold text-primary">Progresso do A1</span>
             <span className="text-sm font-bold text-orange-500">{progressPercentage.toFixed(1)}%</span>
           </div>
           <div className="progress-bar-container">
@@ -91,10 +100,17 @@ const Dashboard = ({ userProgress, lessons: enrichedLessons }) => {
               <p className="stat-value">{completedLessonsCount}</p>
             </div>
             <div className="stat-card">
-              <p className="stat-label">Total do Curso</p>
-              <p className="stat-value">{totalLessons}</p>
+              <p className="stat-label">Aulas A1</p>
+              <p className="stat-value">{completedLessonsCount}/{totalLessons}</p>
             </div>
           </div>
+          <p className="a1-dashboard-final-status" role="status">
+            {finalAssessmentPassed
+              ? 'Prova final aprovada · A1 concluído'
+              : completedLessonsCount === totalLessons
+                ? 'Prova final concluída · confira sua aprovação'
+                : 'A aula 48 é a prova final; aprove-a para concluir o A1.'}
+          </p>
         </div>
       </div>
 
@@ -110,6 +126,7 @@ const Dashboard = ({ userProgress, lessons: enrichedLessons }) => {
                 onClick={() => !course.isLocked && toggleLevel(course.slug)}
                 disabled={course.isLocked}
                 className={`level-button ${course.isLocked ? 'opacity-70 cursor-not-allowed' : ''}`}
+                aria-expanded={expandedLevels.includes(course.slug)}
               >
                 {expandedLevels.includes(course.slug) ? (
                   <ChevronDown className="h-5 w-5 text-primary" />
@@ -126,10 +143,16 @@ const Dashboard = ({ userProgress, lessons: enrichedLessons }) => {
                   {course.lessons.map((lesson, index) => {
                     const status = getLessonStatus(lesson);
                     const lessonNumber = index + 1;
-                    const evaluationMilestones = [9, 18, course.lessons.length];
+                    const evaluation = course.evaluations.find((item) => item.requiredLesson === lessonNumber);
+                    const isFinalEvaluation = evaluation?.isFinal ?? (
+                      course.slug === 'a1' && lessonNumber === course.lessons.length
+                    );
+                    const isFinalAssessmentLesson = Boolean(lesson.isFinalAssessmentLesson);
+                    const startsUnit = Boolean(lesson.unitNumber)
+                      && (index === 0 || course.lessons[index - 1].unitNumber !== lesson.unitNumber);
 
                     const lessonComponent = status.isLocked ? (
-                      <div key={lesson.slug} className="lesson-card lesson-locked">
+                      <div key={lesson.slug} className={`lesson-card lesson-locked ${isFinalAssessmentLesson ? 'lesson-card--final-assessment' : ''}`}>
                         <div className="lesson-content">
                           {status.icon}
                           <div className="flex-1">
@@ -139,7 +162,7 @@ const Dashboard = ({ userProgress, lessons: enrichedLessons }) => {
                         </div>
                       </div>
                     ) : (
-                      <Link key={lesson.slug} to={`/lessons/${lesson.slug}`} className="lesson-card">
+                      <Link key={lesson.slug} to={`/lessons/${lesson.slug}`} className={`lesson-card ${isFinalAssessmentLesson ? 'lesson-card--final-assessment' : ''}`}>
                         <div className="lesson-content">
                           {status.icon}
                           <div className="flex-1">
@@ -150,25 +173,84 @@ const Dashboard = ({ userProgress, lessons: enrichedLessons }) => {
                       </Link>
                     );
 
-                    if (evaluationMilestones.includes(lessonNumber)) {
-                      const evalNum = evaluationMilestones.indexOf(lessonNumber) + 1;
-                      return [
-                        lessonComponent,
-                        <Link key={`eval-${lesson.slug}`} to="/evaluations" className="evaluation-card">
+                    const evaluationCard = evaluation ? (
+                      course.slug === 'a1' || course.slug === 'a2' || course.slug === 'b1' || course.slug === 'b2' ? (
+                        <Link key={`eval-${lesson.slug}`} to="/evaluacoes" className={`evaluation-card ${isFinalEvaluation ? 'evaluation-card--final' : 'evaluation-card--module'}`}>
                           <div className="evaluation-content">
                             <div className="evaluation-icon-bg">
-                              <ClipboardCheck className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                              <ClipboardCheck className="h-5 w-5" />
                             </div>
                             <div className="flex-1">
-                              <p className="evaluation-title">Avaliação {evalNum}</p>
-                              <p className="evaluation-status">Testar Nível</p>
+                              <p className="evaluation-title">
+                                {course.slug === 'a1'
+                                  ? isFinalEvaluation
+                                    ? `Prova final ${course.level}`
+                                    : `Avaliação ${course.evaluations.indexOf(evaluation) + 1}`
+                                  : evaluation.title}
+                              </p>
+                              <p className="evaluation-status">
+                                {course.slug === 'a1' && isFinalEvaluation
+                                  ? (finalAssessmentPassed
+                                    ? 'Aprovada'
+                                    : completedLessonsCount === totalLessons
+                                      ? 'Concluir nível'
+                                      : `Após as ${course.lessons.length} aulas`)
+                                  : course.slug === 'a2' && evaluation.isFinal
+                                    ? (getA2FinalAssessmentResult()?.passed
+                                      ? 'Aprovada'
+                                      : getCourseCompletedCount(course) >= evaluation.requiredLesson
+                                        ? 'Concluir nível'
+                                        : `Após as ${evaluation.requiredLesson} aulas`)
+                                    : course.slug === 'a2'
+                                      ? `Revisão após a aula ${evaluation.requiredLesson}`
+                                    : course.slug === 'b1' && evaluation.isFinal
+                                      ? (getB1FinalAssessmentResult()?.passed
+                                        ? 'Aprobada'
+                                        : getCourseCompletedCount(course) >= evaluation.requiredLesson
+                                          ? 'Disponível'
+                                          : `Após a aula ${evaluation.requiredLesson}`)
+                                      : course.slug === 'b1'
+                                        ? `Revisão após a aula ${evaluation.requiredLesson}`
+                                        : course.slug === 'b2'
+                                          ? `Revisão após a aula ${evaluation.requiredLesson}`
+                                      : 'Testar Conhecimento'}
+                              </p>
                             </div>
                           </div>
-                        </Link>,
-                      ];
-                    }
+                        </Link>
+                      ) : (
+                        <div
+                          key={`eval-${lesson.slug}`}
+                          className={`evaluation-card evaluation-card--upcoming ${isFinalEvaluation ? 'evaluation-card--final' : 'evaluation-card--module'}`}
+                          aria-label={`${evaluation.title} em preparação`}
+                        >
+                          <div className="evaluation-content">
+                            <div className="evaluation-icon-bg">
+                              <ClipboardCheck className="h-5 w-5" />
+                            </div>
+                            <div className="flex-1">
+                              <p className="evaluation-title">{evaluation.title}</p>
+                              <p className="evaluation-status">
+                                Conteúdo em preparação
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    ) : null;
 
-                    return lessonComponent;
+                    return (
+                      <Fragment key={lesson.slug}>
+                        {startsUnit && (
+                          <div className="lesson-unit-heading">
+                            <span>Unidade {String(lesson.unitNumber).padStart(2, '0')}</span>
+                            <h3>{lesson.unitTitle}</h3>
+                          </div>
+                        )}
+                        {lessonComponent}
+                        {evaluationCard}
+                      </Fragment>
+                    );
                   })}
                 </div>
               )}
